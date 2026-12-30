@@ -24,7 +24,7 @@ const SPELLS = {
   prot:    { name: 'Protection From Evil', cls: 'cleric', ct: 4, target: 'ally', text: 'Undead attack this ally at -2 for 3 rounds. Needs reach.' },
   missile: { name: 'Magic Missile', cls: 'mage', ct: 1, target: 'foe', text: '1d4+1 damage. Never misses.' },
   sleep:   { name: 'Sleep', cls: 'mage', ct: 1, target: 'foe', text: 'Puts 2d4 Hit Dice of living foes to sleep, no save. Undead are immune.' },
-  burning: { name: 'Burning Hands', cls: 'mage', ct: 1, target: 'foe', text: '1d3+2 to adjacent foes side by side. Save for half.' },
+  burning: { name: 'Burning Hands', cls: 'mage', ct: 1, target: 'foe', text: '1d3+4 to adjacent foes side by side. Save for half.' },
   shield:  { name: 'Shield', cls: 'mage', ct: 1, target: 'none', text: 'The caster has armor class 4 for 5 rounds.' },
 };
 const MONSTERS = {
@@ -97,7 +97,7 @@ const NIGHT = { name: 'Night attack', kind: 'skeleton', count: 3, intro: 'Someth
 // Tighter than the first design (20 / 10 / 2), which never ran short in simulation.
 const START = { supplies: 8, wards: 5, unrest: 4 };
 // Numbers the simulator is allowed to vary.
-const TUNE = { refill: 4, regroup: 0.5, dull: 1, ward: 3, rise: 1 };
+const TUNE = { refill: 4, regroup: 0.5, dull: 1, ward: 3, rise: 1, aim: 2, press: 2, pressMax: 6, gang: 1, gangMax: 2, tough: 2, spell: 2 };
 
 // ---------- dice ----------
 function rnd(S) {
@@ -264,6 +264,16 @@ function knack(u, key) {
   if (u.race === 'Elf' && ['sword', 'short', 'bow'].includes(key)) return 1;
   return u.scores && u.race === 'Halfling' && key === 'sling' ? 1 : 0;      // Pell's is already in the listed numbers
 }
+// House rules against long runs of misses, for the party only. By the book, a new character
+// misses more than half the time. Enemies get `tough` extra hit points per Hit Die to balance it,
+// and damage spells get `spell` extra so that casters do not pay for a rule that helps swords.
+//   aim: a flat bonus. press: each miss in a row helps the next attack, up to pressMax.
+//   gang: each other ally next to the target helps a melee attack, up to gangMax of them.
+function edges(S, a, t, ranged) {
+  if (a.side !== 'party') return [];
+  const beside = ranged ? 0 : units(S).filter(o => o.side === a.side && o.id !== a.id && able(o) && dist(o, t) === 1).length;
+  return [['training', TUNE.aim], ['pressing', Math.min(TUNE.pressMax, (a.misses || 0) * TUNE.press)], ['allies beside it', TUNE.gang * Math.min(TUNE.gangMax, beside)]].filter(e => e[1]);
+}
 function needed(S, a, t, ranged) {
   let bonus = ranged ? (a.rhit || 0) : (a.hit || 0);
   if (a.side === 'party') bonus += knack(a, ranged ? a.ranged : bestWeapon(a, t));
@@ -271,6 +281,7 @@ function needed(S, a, t, ranged) {
   if (a.notched && !ranged) bonus--;
   if (a.undead && t.fx.prot) bonus -= 2;
   if (!ranged && flanked(S, a, t)) bonus += a.cls === 'thief' ? 4 : 2;
+  for (const e of edges(S, a, t, ranged)) bonus += e[1];
   return Math.max(2, Math.min(20, a.thac0 - acOf(t) - bonus));
 }
 function preview(S, a, t, ranged) {
@@ -286,7 +297,7 @@ function hurt(S, t, n, ev) {
 function strike(S, a, t, ev, o = {}) {
   const ranged = !!o.ranged;
   let dmg, wname, thief = false;
-  const auto = !able(t), need = needed(S, a, t, ranged), r = die(S, 20);
+  const auto = !able(t), need = needed(S, a, t, ranged), help = edges(S, a, t, ranged), r = die(S, 20);
   const hit = auto || r === 20 || (r !== 1 && r >= need);
   if (a.side === 'foe') { dmg = dice(S, ...o.atk); wname = ''; }
   else {
@@ -301,8 +312,9 @@ function strike(S, a, t, ev, o = {}) {
   }
   const roll = auto ? 'helpless target' : `needs ${need}, rolled ${r}`;
   ev.push({ t: 'attack', id: a.id, to: t.id, hit, ranged, dmg: hit ? dmg : 0, hp: hit ? t.hp - dmg : t.hp,
-    text: `${o.free ? 'Free swing: ' : ''}${a.name} ${hit ? (thief ? 'backstabs' : 'hits') : 'misses'} ${t.name}${wname}${hit && dmg ? ` for ${dmg}` : ''}`, roll: `THAC0 ${a.thac0}, armor class ${acOf(t)}, ${roll}` });
+    text: `${o.free ? 'Free swing: ' : ''}${a.name} ${hit ? (thief ? 'backstabs' : 'hits') : 'misses'} ${t.name}${wname}${hit && dmg ? ` for ${dmg}` : ''}`, roll: `THAC0 ${a.thac0}, armor class ${acOf(t)}${auto ? '' : help.map(e => `, ${e[0]} +${e[1]}`).join('')}, ${roll}` });
   if (a.side === 'party' && !ranged && r === 1) ev.push({ t: 'note', text: `${a.name}'s weapon is notched: -1 to hit until the forge mends it.` });
+  a.misses = hit ? 0 : (a.misses || 0) + 1;
   if (!hit) return;
   if (dmg) hurt(S, t, dmg, ev);
   if (t.dead && a.cls === 'fighter') award(S, a, Math.round(10 * a.level * t.hd));
@@ -376,7 +388,7 @@ function cast(S, u, o, ev) {
   if (o.spell === 'prot') { t.fx.prot = 3 * u.level + 1; say(`${u.name} protects ${t.name}.`); }
   if (o.spell === 'shield') { u.fx.shield = 5 * u.level + 1; say(`${u.name} raises a Shield.`); }
   if (o.spell === 'bless') { const g = members(S).filter(m => up(m) && !engaged(S, m)); g.forEach(m => { m.fx.bless = 7; }); say(`${u.name} blesses ${g.length} of the party.`); }
-  if (o.spell === 'missile') { const n = dice(S, 1, 4, 1); say(`${u.name}'s Magic Missile strikes ${t.name} for ${n}.`); ev[ev.length - 1].hp = t.hp - n; hurt(S, t, n, ev); }
+  if (o.spell === 'missile') { const n = dice(S, 1, 4, 1 + TUNE.spell); say(`${u.name}'s Magic Missile strikes ${t.name} for ${n}.`); ev[ev.length - 1].hp = t.hp - n; hurt(S, t, n, ev); }
   if (o.spell === 'sleep') {
     let pool = dice(S, 2, 4); const got = [];
     for (const f of S.fight.foes.filter(f => !f.dead && !f.undead && !f.fx.sleep).sort((a, b) => dist(a, t) - dist(b, t))) { const c = Math.max(1, f.hd); if (c > pool) break; pool -= c; got.push(f); f.fx.sleep = f.fx.para = 5 * u.level + 1; }
@@ -385,7 +397,7 @@ function cast(S, u, o, ev) {
   if (o.spell === 'burning') {
     say(`${u.name} fans flame from both hands.`);
     for (const f of S.fight.foes.filter(f => !f.dead && dist(f, u) === 1 && dist(f, t) <= 1)) {
-      let n = dice(S, 1, 3, 2 * u.level); const s = die(S, 20); if (s >= f.saveSpell) n = Math.floor(n / 2);
+      let n = dice(S, 1, 3, 2 * u.level + TUNE.spell); const s = die(S, 20); if (s >= f.saveSpell) n = Math.floor(n / 2);
       ev.push({ t: 'burn', id: f.id, hp: f.hp - n, text: `${f.name} burns for ${n}.`, roll: `save needs ${f.saveSpell}, rolled ${s}` }); hurt(S, f, n, ev);
     }
   }
@@ -429,7 +441,7 @@ function startFight(S, i) {
   const n = (night ? R.count : S.rooms[i].count) + restless(S, R);
   const regroup = night ? [] : (S.rooms[i].regroup || []);
   const foes = [], M = MONSTERS;
-  const add = kind => { const m = M[kind], k = foes.length; const hp = m.hp || (m.hd < 1 ? die(S, 4) : dice(S, m.hd, 8));
+  const add = kind => { const m = M[kind], k = foes.length; const hp = m.hp || (m.hd < 1 ? die(S, 4) : dice(S, m.hd, 8)) + Math.round(TUNE.tough * m.hd);
     foes.push(Object.assign(JSON.parse(JSON.stringify(m)), { id: 'f' + k, kind, side: 'foe', name: `${m.name} ${foes.filter(f => f.kind === kind).length + 1}`, hp, maxhp: hp, dead: false, fx: {}, x: 0, y: 0 })); };
   for (let k = 0; k < n; k++) add(R.kind);
   regroup.forEach(add);
@@ -439,7 +451,7 @@ function startFight(S, i) {
   foes.forEach((f, k) => { [f.x, f.y] = right[k]; });
   const back = c => c.cls === 'mage' ? 2 : c.cls === 'thief' ? 1 : 0;
   const left = [[2, 3], [2, 4], [1, 3], [1, 4]];
-  members(S).slice().sort((a, b) => back(a) - back(b)).forEach((c, k) => { [c.x, c.y] = left[k]; c.fx = {}; });
+  members(S).slice().sort((a, b) => back(a) - back(b)).forEach((c, k) => { [c.x, c.y] = left[k]; c.fx = {}; c.misses = 0; });
   goOut(S); S.fought = true;
   return S.fight;
 }

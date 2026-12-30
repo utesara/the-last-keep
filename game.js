@@ -270,7 +270,7 @@ const snap = S => Object.fromEntries(K.units(S).map(u => [u.id, { u, x: u.x, y: 
 function orderText(S, u) {
   if (u.dead) return 'Dead'; if (u.hp <= 0) return u.bound ? 'Down, bandaged' : 'Down, bleeding'; if (u.fx.para) return `Paralyzed, ${u.fx.para} rounds`;
   const o = G.orders[u.id] || K.defaultOrder(S, u), auto = G.orders[u.id] ? '' : 'Auto: ', t = o.target && K.find(S, o.target), n = t && (t.side === 'foe' ? t.name : first(t));
-  if (o.t === 'attack' || o.t === 'shoot') { const p = K.preview(S, u, t, o.t === 'shoot'); return `${auto}${p.weapon} at ${n}, ${p.pct}%${p.shots > 1 ? ' \u00d7' + p.shots : ''}`; }
+  if (o.t === 'attack' || o.t === 'shoot') { const p = K.preview(S, u, t, o.t === 'shoot'); return `${auto}${p.weapon} at ${n}, ${p.pct}%${p.shots > 1 ? ' \u00d7' + p.shots : ''}${u.misses ? '. Pressing after a miss' : ''}`; }
   return auto + { move: 'Move, then strike if close', guard: 'Hold and strike', turn: 'Turn undead', bind: `Bind ${n}`, potion: `Potion for ${n}`, cast: `${K.SPELLS[o.spell]?.name}${n ? ' on ' + n : ''}` }[o.t];
 }
 function boardSvg(S) {
@@ -308,7 +308,7 @@ function fightScreen() {
   app.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${esc(F.name)}</h2><span class="dim">Day ${S.day}</span></div>
   <div class="two"><section><svg id="board" viewBox="0 0 ${K.W * C} ${K.H * C}" aria-label="Battle grid">${boardSvg(S)}</svg>
   <div class="heroes">${K.members(S).map(c => `<button data-hero="${c.id}" aria-pressed="${c.id === G.sel}" ${playing || F.result ? 'disabled' : ''}><b>${esc(first(c))}</b> <span id="hp-${c.id}">${hpText(c)}</span><span id="bar-${c.id}">${hpBar(c)}</span><small>${esc(orderText(S, c))}</small></button>`).join('')}</div></section>
-  <section>${done ? '' : `<div class="row" id="acts">${playing ? '' : actions(S, u)}</div><p class="dim" id="hint">${playing ? 'The round plays out in initiative order.' : HINT[G.mode] || 'Tap an enemy to attack or a square to move. Attack orders stand until the target falls, and anyone without orders fights on their own. Fight on keeps going until someone is in trouble. If you retreat from the dead, they all rise again.'}</p>`}
+  <section>${done ? '' : `<div class="row" id="acts">${playing ? '' : actions(S, u)}</div><p class="dim" id="hint">${playing ? 'The round plays out in initiative order.' : HINT[G.mode] || 'Tap an enemy to attack or a square to move. Allies next to the same enemy help each other hit, and each miss makes your next attack likelier to land. Attack orders stand until the target falls, and anyone without orders fights on their own. Fight on keeps going until someone is in trouble. If you retreat from the dead, they all rise again.'}</p>`}
   <div class="row" style="margin:10px 0">${done ? '<button class="go" id="leave">Continue</button>' : playing ? `<button id="skip">Skip ahead</button>${running ? '<button id="stop">Stop after this round</button>' : ''}` : `<button class="go" id="fight">Fight round ${F.round}</button><button id="on" title="Keeps fighting until someone falls, is paralyzed or drops to half health">Fight on</button><button id="flee" title="The dead rise again if you leave the room">Retreat</button>${Object.keys(G.orders).length ? '<button id="clear">Clear orders</button>' : ''}`}</div>
   <div id="log" aria-live="polite" tabindex="0" aria-label="Combat log">${G.log.map(logLine).join('')}</div></section></div>`;
   const log = app.querySelector('#log'); log.scrollTop = log.scrollHeight;

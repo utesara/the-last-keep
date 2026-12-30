@@ -32,8 +32,9 @@ Tuning numbers are in `START`, `TUNE` and `ROOMS` in `engine.js`.
 ## Known gaps
 
 - Balance has only been checked with a simple bot, not by people.
-- For the bot, win rates run from 49% to 86% depending on companions. Parties with only one fighter are weakest.
+- For the bot, win rates run from 51% to 94% depending on companions. Parties with only one fighter are weakest.
 - Thieves and mages win less often than fighters and clerics.
 - Levels stop at 2, and companions have fixed scores.
+- House rules in combat, because new characters miss more than half the time by the book: the party gets +2 to hit, +2 more for each miss in a row (up to +6), and +1 in melee for each ally beside the target (up to +2). To balance it, enemies have 2 extra hit points per Hit Die and damage spells do 2 more.
 - House rules in character creation: Intelligence 14 gives a second skill, and Charisma 13 gives one free soldier.
 - Rule numbers were written from memory and need checking.

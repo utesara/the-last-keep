@@ -6,16 +6,26 @@ const share = (n, f) => { let h = 0; for (let i = 0; i < n; i++) if (f(i)) h++; 
 
 test('THAC0 minus armor class gives the number needed', () => {
   const S = setup(), c = S.chars.corin, f = S.fight.foes[0];
-  assert.equal(K.needed(S, c, f), 13);                       // THAC0 20 vs AC 7
-  f.ac = 6; assert.equal(K.preview(S, c, f).pct, 35);        // needs 14
-  c.fx.bless = 3; assert.equal(K.needed(S, c, f), 13);
+  assert.equal(K.needed(S, c, f), 11);                       // THAC0 20 vs AC 7, training +2
+  f.ac = 6; assert.equal(K.preview(S, c, f).pct, 45);        // needs 12
+  c.fx.bless = 3; assert.equal(K.needed(S, c, f), 11);
   assert.equal(K.needed(S, f, c), 16);                       // THAC0 19 vs AC 3
   c.fx.prot = 1; assert.equal(K.needed(S, f, c), 18);
 });
 test('observed hit rate matches the preview', () => {
   const S = setup(), c = S.chars.corin, f = S.fight.foes[0];
-  const r = share(20000, () => { const ev = []; f.hp = 99; f.dead = false; c.notched = false; K.strike(S, c, f, ev, {}); return ev[0].hit; });
-  assert.ok(Math.abs(r - 0.4) < 0.015, String(r));
+  const r = share(20000, () => { const ev = []; f.hp = 99; f.dead = false; c.notched = false; c.misses = 0; K.strike(S, c, f, ev, {}); return ev[0].hit; });
+  assert.ok(Math.abs(r - 0.5) < 0.015, String(r));
+});
+test('misses in a row help the next attack, up to a limit, and a hit resets it', () => {
+  const S = setup(), c = S.chars.corin, f = S.fight.foes[0]; f.hp = 9999; const base = K.needed(S, c, f); let seen = 0;
+  for (let i = 0; i < 400; i++) { c.notched = false; const m = c.misses, ev = []; assert.equal(K.needed(S, c, f), base - Math.min(6, 2 * m)); K.strike(S, c, f, ev, {}); assert.equal(c.misses, ev[0].hit ? 0 : m + 1); seen = Math.max(seen, m); }
+  assert.ok(seen >= 3); f.misses = 5; assert.equal(K.needed(S, f, c), 16);     // enemies get no such help
+});
+test('allies beside the target help melee attacks, not shots', () => {
+  const S = setup(), { corin: c, odile: o, wen: w } = S.chars, f = S.fight.foes[0]; [f.x, f.y, c.x, c.y] = [5, 3, 4, 3];
+  const base = K.needed(S, c, f), shot = K.needed(S, w, f, true); [o.x, o.y] = [5, 2]; assert.equal(K.needed(S, c, f), base - 1); assert.equal(K.needed(S, w, f, true), shot);
+  o.hp = 0; assert.equal(K.needed(S, c, f), base);
 });
 test('fighters draw blunt weapons on skeletons', () => {
   const S = setup(); assert.equal(K.preview(S, S.chars.corin, S.fight.foes[0]).weapon, 'mace');
@@ -109,7 +119,7 @@ test('scores shape the hero', () => {
   assert.deepEqual([12, 13, 14].map(wis => h('human', 'cleric', { wis }).prep.length), [1, 2, 3]); assert.equal(h('human', 'cleric', { wis: 9 }).fail, 20);
   assert.equal(h('human', 'mage', { dex: 15 }).prep.length, 2); assert.equal(h('human', 'mage', { dex: 14 }).prep.length, 1); assert.equal(h('elf', 'mage', { dex: 17 }).prep.length, 1);
   const S = K.newGame({ hero: h('elf', 'fighter', { int: 14, cha: 13 }), skills: ['forge', 'order'] }); K.startFight(S, K.ROOM.hall);
-  assert.equal(K.needed(S, S.chars.you, S.fight.foes[0]), 11);           // THAC0 20, AC 8, elf with a sword
+  assert.equal(K.needed(S, S.chars.you, S.fight.foes[0]), 9);            // THAC0 20, AC 8, elf with a sword, training +2
   K.endFight(S); S.out = ['brannoc', 'corin']; const p = K.posts(S); assert.ok(p.forge.manned && p.order.manned);
   const u = S.unrest; K.hire(S); assert.equal(S.unrest, u); K.hire(S); assert.equal(S.unrest, u + 1);
 });
