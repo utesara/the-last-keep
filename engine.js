@@ -1,0 +1,431 @@
+// Rules engine for The Last Keep. No display code: takes a state object, returns events.
+// State is plain JSON (including the dice seed), so it can be saved, replayed and simulated.
+(function (root) {
+'use strict';
+const W = 11, H = 8;
+
+// ---------- data ----------
+const WEAPONS = {
+  sword:  { name: 'long sword',  n: 1, d: 8, b: 0, speed: 5, blunt: false },
+  axe:    { name: 'battle axe',  n: 1, d: 8, b: 0, speed: 7, blunt: false },
+  short:  { name: 'short sword', n: 1, d: 6, b: 0, speed: 3, blunt: false },
+  spear:  { name: 'spear',       n: 1, d: 6, b: 0, speed: 6, blunt: false },
+  mace:   { name: 'mace',        n: 1, d: 6, b: 1, speed: 7, blunt: true },
+  hammer: { name: 'war hammer',  n: 1, d: 4, b: 1, speed: 4, blunt: true },
+  club:   { name: 'club',        n: 1, d: 6, b: 0, speed: 4, blunt: true },
+  staff:  { name: 'staff',       n: 1, d: 6, b: 0, speed: 4, blunt: true },
+  bow:    { name: 'short bow',   n: 1, d: 6, b: 0, speed: 7, blunt: false, shots: 2, ranged: true },
+  sling:  { name: 'sling',       n: 1, d: 4, b: 1, speed: 6, blunt: true,  shots: 1, ranged: true },
+  darts:  { name: 'darts',       n: 1, d: 3, b: 0, speed: 2, blunt: false, shots: 3, ranged: true },
+};
+const SPELLS = {
+  cure:    { name: 'Cure Light Wounds', cls: 'cleric', ct: 5, target: 'ally', text: 'Heals 1d8. The caster must be able to reach the target.' },
+  bless:   { name: 'Bless', cls: 'cleric', ct: 10, target: 'none', text: '+1 to hit for 6 rounds, for allies not yet in melee.' },
+  prot:    { name: 'Protection From Evil', cls: 'cleric', ct: 4, target: 'ally', text: 'Undead attack this ally at -2 for 3 rounds. Needs reach.' },
+  missile: { name: 'Magic Missile', cls: 'mage', ct: 1, target: 'foe', text: '1d4+1 damage. Never misses.' },
+  burning: { name: 'Burning Hands', cls: 'mage', ct: 1, target: 'foe', text: '1d3+2 to adjacent foes side by side. Save for half.' },
+  shield:  { name: 'Shield', cls: 'mage', ct: 1, target: 'none', text: 'The caster has armor class 4 for 5 rounds.' },
+};
+const MONSTERS = {
+  skeleton: { name: 'Skeleton', thac0: 19, ac: 7, hd: 1, mv: 12, xp: 65, turn: 10, speed: 3, atk: [[1, 6, 0]], saveSpell: 17, halfEdged: true },
+  zombie:   { name: 'Zombie',   thac0: 19, ac: 8, hd: 2, mv: 6,  xp: 65, turn: 13, speed: 90, atk: [[1, 8, 0]], saveSpell: 17 },
+  ghoul:    { name: 'Ghoul',    thac0: 19, ac: 6, hd: 2, mv: 9,  xp: 175, turn: 16, speed: 3, atk: [[1, 3, 0], [1, 3, 0], [1, 6, 0]], saveSpell: 17, paralyze: true },
+};
+// Save vs paralyzation at level 1-2.
+const SAVE_PARA = { fighter: 14, cleric: 10, thief: 13, mage: 14 };
+const PEOPLE = {
+  brannoc: { name: 'Brannoc Vell', race: 'Dwarf', cls: 'fighter', post: 'forge', maxhp: 13, ac: 4, mv: 6, hit: 1, dmg: 1, melee: ['axe', 'hammer'] },
+  corin:   { name: 'Corin Hald', race: 'Human', cls: 'fighter', post: 'order', maxhp: 11, ac: 3, mv: 12, hit: 0, dmg: 1, melee: ['sword', 'mace'] },
+  odile:   { name: 'Odile Marr', race: 'Human', cls: 'cleric', post: 'infirmary', maxhp: 8, ac: 4, mv: 12, hit: 0, dmg: 0, melee: ['mace'], prep: ['cure', 'cure', 'bless'] },
+  pell:    { name: 'Pell Underbough', race: 'Halfling', cls: 'thief', post: 'stores', maxhp: 6, ac: 5, mv: 6, hit: 0, dmg: 0, rhit: 3, melee: ['short', 'club'], ranged: 'sling', ammo: 12 },
+  wen:     { name: 'Wen Asher', race: 'Half-elf', cls: 'mage', post: 'wards', maxhp: 4, ac: 8, mv: 12, hit: 0, dmg: 0, rhit: 1, melee: ['staff'], ranged: 'darts', ammo: 12, prep: ['missile'] },
+};
+const PLAYER = {
+  fighter: { maxhp: 12, ac: 4, hit: 1, dmg: 1, melee: ['sword', 'mace'], ranged: 'bow', ammo: 12 },
+  cleric:  { maxhp: 9, ac: 4, hit: 0, dmg: 0, melee: ['mace'], ranged: 'sling', ammo: 12, prep: ['cure', 'cure', 'prot'] },
+  thief:   { maxhp: 7, ac: 5, hit: 0, dmg: 0, rhit: 2, melee: ['short', 'club'], ranged: 'bow', ammo: 12 },
+  mage:    { maxhp: 5, ac: 8, hit: 0, dmg: 0, rhit: 1, melee: ['staff'], ranged: 'darts', ammo: 12, prep: ['missile'] },
+};
+const POSTS = {
+  forge:     { name: 'Forge', skill: 'Blacksmithing', manned: 'Weapons mended, ammunition refilled', empty: 'No repairs or new ammunition' },
+  infirmary: { name: 'Infirmary', skill: 'Healing', manned: 'A night in the keep heals 3', empty: 'A night in the keep heals 1' },
+  stores:    { name: 'Stores', skill: 'Cooking', manned: 'Supplies fall 1 a day', empty: 'Supplies fall 2 a day' },
+  wards:     { name: 'Wards', skill: 'Spellcraft', manned: 'Wards fall 1 every second day', empty: 'Wards fall 1 every day' },
+  order:     { name: 'Order', skill: 'Etiquette', manned: 'Unrest holds steady', empty: 'Unrest rises 1 a day' },
+};
+const ROOMS = [
+  { name: 'The ossuary', kind: 'skeleton', count: 6, goalXp: 0,
+    intro: 'Six skeletons climb out of the bone racks. Blunt weapons break them; blades do half damage.',
+    map: ['...........', '...#...#...', '...#.......', '...........', '...........', '...#.......', '...#...#...', '...........'] },
+  { name: 'The collapsed hall', kind: 'zombie', count: 4, goalXp: 1500,
+    intro: 'Four of the garrison\'s missing patrol stand up in the rubble. They are slow, and always strike last.',
+    map: ['....##.....', '....#......', '...........', '......#....', '......##...', '...........', '....#......', '....##.....'] },
+  { name: 'The first ward-stone', kind: 'ghoul', count: 2, goalXp: 2000,
+    intro: 'Two ghouls crouch over a soldier who is still breathing, and cannot move. Their touch paralyzes.',
+    map: ['...........', '...#....#..', '...........', '.......#...', '...........', '...........', '...#....#..', '...........'] },
+];
+const NIGHT = { name: 'Night attack', kind: 'skeleton', count: 3, goalXp: 0, intro: 'Something finds the camp before dawn. No one has rested yet.',
+  map: ROOMS[1].map };
+// The full design starts at 20 / 10 / 2 for eight rooms. These are scaled for three.
+const START = { supplies: 10, wards: 6, unrest: 4 };
+// Numbers the simulator is allowed to vary.
+const TUNE = { refill: 4, regroup: 0.5 };
+
+// ---------- dice ----------
+function rnd(S) {
+  let t = (S.seed = (S.seed + 0x6D2B79F5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const die = (S, d) => 1 + Math.floor(rnd(S) * d);
+const dice = (S, n, d, b = 0) => { let t = b; while (n--) t += die(S, d); return t; };
+
+// ---------- setup ----------
+function person(id, def) {
+  return Object.assign({ id, side: 'party', hp: def.maxhp, thac0: 20, rhit: 0, post: null, race: 'Human', mv: 12,
+    maxammo: def.ammo || 0, ammo: 0, prep: [], dead: false, bound: false, notched: false, fx: {}, x: 0, y: 0 },
+    JSON.parse(JSON.stringify(def)), { spells: (def.prep || []).slice() });
+}
+function newGame(o = {}) {
+  const cls = o.cls || 'fighter';
+  const S = { v: 1, seed: (o.seed ?? 1) | 0, day: 1, ...START, skill: o.skill || 'order', chars: {}, party: ['you'],
+    rooms: ROOMS.map(r => ({ cleared: false, count: r.count })), room: 0, place: 'keep', out: [], wardTick: 0, xp: 0,
+    soldiers: 0, mutiny: false, over: null, fight: null, journal: [], stats: { pressed: 0, keepRests: 0, campRests: 0, retreats: 0, rounds: 0 } };
+  S.chars.you = person('you', { ...PLAYER[cls], name: o.name || 'The Stranger', cls });
+  for (const k in PEOPLE) S.chars[k] = person(k, PEOPLE[k]);
+  return S;
+}
+const setParty = (S, ids) => { S.party = ['you', ...ids.filter(i => i !== 'you' && S.chars[i] && !S.chars[i].dead)].slice(0, 4); };
+function hire(S) {
+  if (S.soldiers >= 3 || S.mutiny) return null;
+  const id = 'soldier' + (++S.soldiers);
+  S.chars[id] = person(id, { name: ['Private Dace', 'Private Orrin', 'Private Tull'][S.soldiers - 1], cls: 'fighter', maxhp: 10, ac: 5, hit: 0, dmg: 0, melee: ['spear', 'club'] });
+  S.unrest = Math.min(10, S.unrest + 1); checkMutiny(S);
+  return id;
+}
+const members = S => S.party.map(i => S.chars[i]).filter(c => !c.dead);
+
+// ---------- grid ----------
+const units = S => members(S).concat(S.fight ? S.fight.foes.filter(f => !f.dead) : []);
+const up = u => !u.dead && u.hp > 0;                 // conscious
+const able = u => up(u) && !u.fx.para;               // can act and hold ground
+const dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const enemies = (S, u) => units(S).filter(o => o.side !== u.side);
+const find = (S, id) => S.chars[id] || S.fight.foes.find(f => f.id === id);
+const wall = (S, x, y) => x < 0 || y < 0 || x >= W || y >= H || S.fight.map[y][x] === '#';
+const engaged = (S, u) => enemies(S, u).some(e => able(e) && dist(e, u) === 1);
+
+// Squares u could walk to. Coming next to an able enemy ends the walk.
+function reach(S, u) {
+  const all = units(S), foes = all.filter(o => o.side !== u.side && able(o));
+  const seen = new Map([[u.y * W + u.x, { x: u.x, y: u.y, d: 0, prev: null, stand: true }]]);
+  const q = [seen.get(u.y * W + u.x)];
+  for (let i = 0; i < q.length; i++) {
+    const c = q[i];
+    if (c.d && foes.some(f => dist(f, c) === 1)) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const x = c.x + dx, y = c.y + dy, k = y * W + x;
+      if (wall(S, x, y) || seen.has(k)) continue;
+      const o = all.find(a => a !== u && a.x === x && a.y === y);
+      if (o && o.side !== u.side && up(o)) continue;
+      const n = { x, y, d: c.d + 1, prev: c, stand: !o };
+      seen.set(k, n); q.push(n);
+    }
+  }
+  return [...seen.values()];
+}
+const pathTo = n => { const p = []; for (; n.prev; n = n.prev) p.unshift(n); return p; };
+
+// ---------- attacks ----------
+const acOf = u => Math.min(u.ac, u.fx.shield ? 4 : 99);
+const flanked = (S, a, t) => dist(a, t) === 1 && units(S).some(o => o !== a && o.side === a.side && able(o) && o.x === 2 * t.x - a.x && o.y === 2 * t.y - a.y);
+function bestWeapon(u, t) {
+  const avg = k => { const w = WEAPONS[k]; const v = (w.d + 1) / 2 + w.b + u.dmg; return t.halfEdged && !w.blunt ? v / 2 : v; };
+  return u.melee.slice().sort((a, b) => avg(b) - avg(a))[0];
+}
+function needed(S, a, t, ranged) {
+  let bonus = ranged ? (a.rhit || 0) : (a.hit || 0);
+  if (a.fx.bless) bonus++;
+  if (a.notched && !ranged) bonus--;
+  if (a.side === 'foe' && t.fx.prot) bonus -= 2;
+  if (!ranged && flanked(S, a, t)) bonus += a.cls === 'thief' ? 4 : 2;
+  return Math.max(2, Math.min(20, a.thac0 - acOf(t) - bonus));
+}
+function preview(S, a, t, ranged) {
+  const key = ranged ? a.ranged : bestWeapon(a, t), need = needed(S, a, t, ranged);
+  const inWay = ranged ? units(S).filter(o => o.side === a.side && o !== a && up(o) && dist(o, t) === 1).map(o => o.name) : [];
+  return { weapon: WEAPONS[key].name, shots: ranged ? Math.min(WEAPONS[key].shots, a.ammo) : 1, need, pct: (21 - need) * 5, half: !!t.halfEdged && !WEAPONS[key].blunt, inWay, flank: !ranged && flanked(S, a, t) };
+}
+function hurt(S, t, n, ev) {
+  t.hp -= n; S.fight.hurt[t.id] = true; t.bound = false;
+  if (t.side === 'foe' ? t.hp <= 0 : t.hp <= -10) { t.dead = true; ev.push({ t: 'die', id: t.id, text: `${t.name} ${t.side === 'foe' ? 'is destroyed' : 'is dead'}.` }); }
+  else if (t.hp <= 0 && t.hp + n > 0) ev.push({ t: 'down', id: t.id, hp: t.hp, text: `${t.name} falls, bleeding.` });
+}
+function strike(S, a, t, ev, o = {}) {
+  const ranged = !!o.ranged;
+  let dmg, wname, thief = false;
+  const auto = !able(t), need = needed(S, a, t, ranged), r = die(S, 20);
+  const hit = auto || r === 20 || (r !== 1 && r >= need);
+  if (a.side === 'foe') { dmg = dice(S, ...o.atk); wname = ''; }
+  else {
+    const w = WEAPONS[ranged ? a.ranged : bestWeapon(a, t)];
+    dmg = dice(S, w.n, w.d, w.b); wname = ` with ${w.name}`;
+    thief = !ranged && a.cls === 'thief' && flanked(S, a, t);
+    if (thief) dmg *= 2;
+    if (!ranged) dmg += a.dmg;
+    if (t.halfEdged && !w.blunt) dmg = Math.max(1, Math.floor(dmg / 2));
+    if (!ranged && r === 1 && !a.notched) { a.notched = true; }
+  }
+  const roll = auto ? 'helpless target' : `needs ${need}, rolled ${r}`;
+  ev.push({ t: 'attack', id: a.id, to: t.id, hit, ranged, dmg: hit ? dmg : 0, hp: hit ? t.hp - dmg : t.hp,
+    text: `${o.free ? 'Free swing: ' : ''}${a.name} ${hit ? (thief ? 'backstabs' : 'hits') : 'misses'} ${t.name}${wname}${hit ? ` for ${dmg}` : ''}`, roll: `THAC0 ${a.thac0}, armor class ${acOf(t)}, ${roll}` });
+  if (a.side === 'party' && !ranged && r === 1) ev.push({ t: 'note', text: `${a.name}'s weapon is notched: -1 to hit until the forge mends it.` });
+  if (!hit) return;
+  hurt(S, t, dmg, ev);
+  if (a.paralyze && up(t) && !t.fx.para) {
+    const s = die(S, 20), n = SAVE_PARA[t.cls];
+    if (s < n) { t.fx.para = dice(S, 1, 6, 2); ev.push({ t: 'para', id: t.id, text: `${t.name} is paralyzed for ${t.fx.para} rounds.`, roll: `save needs ${n}, rolled ${s}` }); }
+  }
+}
+function swing(S, a, t, ev, free) {
+  for (const atk of a.side === 'foe' ? (free ? a.atk.slice(0, 1) : a.atk) : [null]) if (!t.dead && up(a)) strike(S, a, t, ev, { atk, free });
+}
+function walk(S, u, path, ev) {
+  if (!path.length) return true;
+  if (path.length > u.mv / 3) for (const e of enemies(S, u)) if (able(e) && dist(e, u) === 1 && able(u)) swing(S, e, u, ev, true);
+  if (!able(u)) return false;
+  const end = path[path.length - 1]; u.x = end.x; u.y = end.y;
+  ev.push({ t: 'move', id: u.id, path: path.map(p => [p.x, p.y]) });
+  return true;
+}
+// Walk toward a target. Returns true if next to it with half the move or less spent.
+function approach(S, u, t, ev) {
+  if (dist(u, t) <= 1) return true;
+  const cells = reach(S, u).filter(c => c.stand);
+  const adj = cells.filter(c => dist(c, t) === 1).sort((a, b) => a.d - b.d);
+  const half = Math.floor(u.mv / 2);
+  if (adj.length && adj[0].d <= half) {
+    // Prefer a flanking square when it costs no more than the half move.
+    const fl = adj.filter(c => c.d <= half).find(c => flanked(S, Object.assign({}, u, { x: c.x, y: c.y, id: '_' }), t));
+    return walk(S, u, pathTo(fl || adj[0]), ev);
+  }
+  let goal = adj[0];
+  if (!goal) goal = cells.filter(c => c.d <= u.mv).sort((a, b) => dist(a, t) - dist(b, t) || a.d - b.d)[0];
+  let p = pathTo(goal).slice(0, u.mv);
+  while (p.length && !p[p.length - 1].stand) p.pop();
+  walk(S, u, p, ev);
+  return false;
+}
+function shoot(S, a, t, ev) {
+  for (let i = Math.min(WEAPONS[a.ranged].shots, a.ammo); i > 0 && !t.dead; i--) {
+    a.ammo--;
+    // Firing into a melee can hit anyone in it.
+    const pool = [t, ...units(S).filter(o => o.side === a.side && o !== a && up(o) && dist(o, t) === 1)];
+    const who = pool[die(S, pool.length) - 1];
+    if (who !== t) ev.push({ t: 'note', text: `${a.name}'s shot goes astray in the melee.` });
+    strike(S, a, who, ev, { ranged: true });
+  }
+}
+
+// ---------- spells and other actions ----------
+function heal(S, t) {
+  const n = die(S, 8);
+  if (t.hp <= 0) { t.hp = 1; t.bound = false; return 1; }       // brought back from the brink: 1 hit point only
+  const before = t.hp; t.hp = Math.min(t.maxhp, t.hp + n); return t.hp - before;
+}
+function spend(u, k) { const i = u.spells.indexOf(k); if (i < 0) return false; u.spells.splice(i, 1); return true; }
+function cast(S, u, o, ev) {
+  const sp = SPELLS[o.spell];
+  if (S.fight.hurt[u.id]) { if (spend(u, o.spell)) ev.push({ t: 'fizzle', id: u.id, text: `${u.name} was hit first and loses ${sp.name}.` }); return; }
+  let t = o.target && find(S, o.target);
+  if (sp.target === 'foe') {
+    if (!t || t.dead) t = nearest(S, u);
+    if (!t) return;
+    if (o.spell === 'burning' && !approach(S, u, t, ev)) return;
+  }
+  if (sp.target === 'ally') { t = t || u; if (t.dead) return; if (t !== u && !approach(S, u, t, ev)) { ev.push({ t: 'note', text: `${u.name} could not reach ${t.name}. The spell is kept.` }); return; } }
+  if (!able(u) || !spend(u, o.spell)) return;
+  const say = text => ev.push({ t: 'cast', id: u.id, to: t && t.id, spell: o.spell, hp: t && t.hp, text });
+  if (o.spell === 'cure') { const n = heal(S, t); say(`${u.name} heals ${t.name} for ${n}.`); }
+  if (o.spell === 'prot') { t.fx.prot = 4; say(`${u.name} protects ${t.name}.`); }
+  if (o.spell === 'shield') { u.fx.shield = 6; say(`${u.name} raises a Shield.`); }
+  if (o.spell === 'bless') { const g = members(S).filter(m => up(m) && !engaged(S, m)); g.forEach(m => { m.fx.bless = 7; }); say(`${u.name} blesses ${g.length} of the party.`); }
+  if (o.spell === 'missile') { const n = dice(S, 1, 4, 1); say(`${u.name}'s Magic Missile strikes ${t.name} for ${n}.`); ev[ev.length - 1].hp = t.hp - n; hurt(S, t, n, ev); }
+  if (o.spell === 'burning') {
+    say(`${u.name} fans flame from both hands.`);
+    for (const f of S.fight.foes.filter(f => !f.dead && dist(f, u) === 1 && dist(f, t) <= 1)) {
+      let n = dice(S, 1, 3, 2); const s = die(S, 20); if (s >= f.saveSpell) n = Math.floor(n / 2);
+      ev.push({ t: 'burn', id: f.id, hp: f.hp - n, text: `${f.name} burns for ${n}.`, roll: `save needs ${f.saveSpell}, rolled ${s}` }); hurt(S, f, n, ev);
+    }
+  }
+}
+function turnUndead(S, u, ev) {
+  if (S.fight.turned.includes(u.id)) return;
+  S.fight.turned.push(u.id);
+  const r = die(S, 20), live = S.fight.foes.filter(f => !f.dead).sort((a, b) => a.hd - b.hd || dist(a, u) - dist(b, u));
+  if (!live.length) return;
+  if (r < live[0].turn) { ev.push({ t: 'cast', id: u.id, spell: 'turn', text: `${u.name} fails to turn the dead.`, roll: `needs ${live[0].turn}, rolled ${r}` }); return; }
+  const gone = live.slice(0, dice(S, 2, 6));
+  gone.forEach(f => { f.dead = true; f.fled = true; });
+  S.fight.fled += gone.length;
+  ev.push({ t: 'cast', id: u.id, spell: 'turn', ids: gone.map(f => f.id), text: `${u.name} drives off ${gone.length}.`, roll: `needs ${live[0].turn}, rolled ${r}` });
+}
+const nearest = (S, u) => {
+  const e = enemies(S, u).filter(up); if (!e.length) return null;
+  const cells = reach(S, u), cost = t => { const c = cells.filter(c => c.stand && dist(c, t) <= 1).map(c => c.d); return c.length ? Math.min(...c) : 50 + dist(u, t); };
+  return e.map(t => [cost(t), t]).sort((a, b) => a[0] - b[0])[0][1];
+};
+function defaultOrder(S, u) {
+  const t = nearest(S, u);
+  if (!t) return { t: 'guard' };
+  if (u.ranged && u.ammo && !engaged(S, u)) return { t: 'shoot', target: t.id };
+  return { t: 'attack', target: t.id };
+}
+
+// ---------- fights ----------
+function startFight(S, i) {
+  const night = i === 'night', R = night ? NIGHT : ROOMS[i];
+  let n = night ? R.count : S.rooms[i].count;
+  if (S.wards <= 0) n += 2; else if (S.wards <= 2) n += 1;
+  const regroup = night ? [] : (S.rooms[i].regroup || []);
+  const foes = [], M = MONSTERS;
+  const add = kind => { const m = M[kind], k = foes.length; const hp = dice(S, m.hd, 8);
+    foes.push(Object.assign(JSON.parse(JSON.stringify(m)), { id: 'f' + k, kind, side: 'foe', name: `${m.name} ${foes.filter(f => f.kind === kind).length + 1}`, hp, maxhp: hp, dead: false, fx: {}, x: 0, y: 0 })); };
+  for (let k = 0; k < n; k++) add(R.kind);
+  regroup.forEach(add);
+  if (!night) S.rooms[i].regroup = [];
+  S.fight = { room: i, name: R.name, intro: R.intro, map: R.map, foes, round: 1, hurt: {}, turned: [], fled: 0, result: null };
+  const right = []; for (const x of [9, 8, 10]) for (const y of [3, 4, 2, 5, 1, 6, 0, 7]) if (R.map[y][x] !== '#') right.push([x, y]);
+  foes.forEach((f, k) => { [f.x, f.y] = right[k]; });
+  const back = c => c.cls === 'mage' ? 2 : c.cls === 'thief' ? 1 : 0;
+  const left = [[2, 3], [2, 4], [1, 3], [1, 4]];
+  members(S).slice().sort((a, b) => back(a) - back(b)).forEach((c, k) => { [c.x, c.y] = left[k]; c.fx = {}; });
+  for (const p of S.party) if (!S.out.includes(p)) S.out.push(p);
+  S.place = 'dungeon';
+  return S.fight;
+}
+function resolveRound(S, orders) {
+  const F = S.fight, ev = [{ t: 'round', n: F.round, text: `Round ${F.round}` }]; F.hurt = {}; S.stats.rounds++;
+  const acts = units(S).filter(able).map(u => {
+    const o = u.side === 'foe' ? { t: 'ai' } : (orders[u.id] || defaultOrder(S, u));
+    let sp = 0;
+    if (u.side === 'foe') sp = u.speed;
+    else if (o.t === 'cast') sp = SPELLS[o.spell].ct;
+    else if (o.t === 'shoot') sp = WEAPONS[u.ranged].speed;
+    else if (o.t === 'attack' || o.t === 'guard') { const t = o.target && find(S, o.target); sp = WEAPONS[t ? bestWeapon(u, t) : u.melee[0]].speed; }
+    return { u, o, i: die(S, 10) + sp, tie: rnd(S) };
+  }).sort((a, b) => a.i - b.i || a.tie - b.tie);
+  ev.push({ t: 'init', order: acts.map(a => [a.u.id, a.i]) });
+  const hitAdjacent = u => { const t = enemies(S, u).filter(e => up(e) && dist(e, u) === 1).sort((a, b) => a.hp - b.hp)[0]; if (t) swing(S, u, t, ev); };
+  for (const { u, o } of acts) {
+    if (!able(u) || over(S)) continue;
+    let t = o.target && find(S, o.target);
+    if (o.t === 'ai') {
+      const near = enemies(S, u).filter(e => up(e) && dist(e, u) === 1);
+      t = near.length ? near[die(S, near.length) - 1] : nearest(S, u);
+      if (t && approach(S, u, t, ev)) swing(S, u, t, ev);
+    } else if (o.t === 'attack') {
+      if (!t || t.dead) t = nearest(S, u);
+      if (t && approach(S, u, t, ev) && able(u)) swing(S, u, t, ev);
+    } else if (o.t === 'shoot') {
+      if (!t || t.dead) t = nearest(S, u);
+      if (!t) continue;
+      if (engaged(S, u) || !u.ammo) hitAdjacent(u); else shoot(S, u, t, ev);
+    } else if (o.t === 'move') {
+      const c = reach(S, u).find(c => c.x === o.x && c.y === o.y && c.stand && c.d <= u.mv);
+      if (c && walk(S, u, pathTo(c), ev) && c.d <= u.mv / 2) hitAdjacent(u);
+    } else if (o.t === 'cast') cast(S, u, o, ev);
+    else if (o.t === 'turn') turnUndead(S, u, ev);
+    else if (o.t === 'bind') { if (t && !t.dead && t.hp <= 0 && approach(S, u, t, ev)) { t.bound = true; ev.push({ t: 'cast', id: u.id, to: t.id, spell: 'bind', text: `${u.name} binds ${t.name}'s wounds.` }); } }
+    else hitAdjacent(u);
+  }
+  for (const u of units(S)) {
+    if (u.side === 'party' && u.hp <= 0 && !u.bound && !over(S)) { u.hp--; ev.push({ t: 'bleed', id: u.id, hp: u.hp, text: `${u.name} is bleeding: ${u.hp}.` }); if (u.hp <= -10) { u.dead = true; ev.push({ t: 'die', id: u.id, text: `${u.name} is dead.` }); } }
+    for (const k in u.fx) if (--u.fx[k] <= 0) delete u.fx[k];
+  }
+  F.round++;
+  const r = over(S); if (r) finish(S, r, ev);
+  return ev;
+}
+const over = S => !S.fight.foes.some(f => !f.dead) ? 'won' : !members(S).some(up) ? 'lost' : null;
+function finish(S, r, ev) {
+  const F = S.fight; F.result = r;
+  const slain = F.foes.filter(f => f.dead && !f.fled);
+  members(S).forEach(c => { c.fx = {}; if (c.hp <= 0) c.bound = true; });
+  if (r === 'lost') { S.over = 'lost'; members(S).forEach(c => { c.dead = true; }); ev.push({ t: 'end', result: r, text: 'No one is left standing.' }); return; }
+  let xp = slain.reduce((a, f) => a + f.xp, 0);
+  if (r === 'won' && F.room !== 'night') {
+    const rm = S.rooms[F.room]; if (!rm.paid) { xp += ROOMS[F.room].goalXp; rm.paid = true; }
+    rm.cleared = true;
+    const next = S.rooms[F.room + 1];
+    if (F.fled && next && !next.cleared) next.regroup = F.foes.filter(f => f.fled).map(f => f.kind).slice(0, Math.ceil(F.fled * TUNE.regroup));
+  }
+  S.xp += xp; F.xp = xp;
+  if (S.chars.you.dead) S.over = 'lost';
+  else if (S.rooms.every(x => x.cleared)) { S.wards = Math.min(10, S.wards + 3); S.over = 'won'; }
+  ev.push({ t: 'end', result: r, text: r === 'won' ? `The room is yours. ${xp} XP.` : 'The party gets out.' });
+}
+function retreat(S) {
+  const ev = [], F = S.fight; S.stats.retreats++;
+  for (const f of F.foes.filter(able)) { const t = members(S).filter(c => up(c) && dist(c, f) === 1)[0]; if (t) swing(S, f, t, ev, true); }
+  const st = members(S).filter(able).length, down = members(S).filter(c => !able(c));
+  if (!members(S).some(able)) { finish(S, 'lost', ev); return ev; }
+  down.sort((a, b) => (b.id === 'you') - (a.id === 'you') || b.hp - a.hp).slice(st).forEach(c => { c.dead = true; ev.push({ t: 'die', id: c.id, text: `${c.name} is left behind.` }); });
+  if (F.room !== 'night') { const left = F.foes.filter(f => !f.dead); S.rooms[F.room].count = Math.max(1, left.filter(f => f.kind === ROOMS[F.room].kind).length); S.rooms[F.room].regroup = left.filter(f => f.kind !== ROOMS[F.room].kind).map(f => f.kind); }
+  finish(S, 'fled', ev);
+  return ev;
+}
+const endFight = S => { S.fight = null; };
+const nextRoom = S => S.rooms.findIndex(r => !r.cleared);
+// Cure Light Wounds between fights.
+function fieldCure(S, by, to) { const a = S.chars[by], t = S.chars[to]; if (a.dead || a.hp <= 0 || t.dead || t.hp >= t.maxhp || !spend(a, 'cure')) return null; return heal(S, t); }
+
+// ---------- the keep ----------
+function posts(S, away = S.out, home = true) {
+  const r = {};
+  for (const k in POSTS) { const who = Object.values(S.chars).find(c => c.post === k);
+    const you = home && S.skill === k && !S.chars.you.dead;
+    r[k] = { who, manned: !S.mutiny && (you || (!who.dead && !away.includes(who.id))), byYou: you && (who.dead || away.includes(who.id)) }; }
+  return r;
+}
+function checkMutiny(S, notes) { if (S.unrest >= 10 && !S.mutiny) { S.mutiny = true; if (notes) notes.push('The garrison mutinies. Every post is abandoned.'); } }
+// A forecast of what one rest will cost, used by the screen and by rest() itself.
+function forecast(S, where) {
+  const away = where === 'camp' ? [...new Set([...S.out, ...S.party])] : S.out, p = posts(S, away, where === 'keep');
+  const supplies = p.stores.manned ? -1 : -2;
+  const wards = p.wards.manned ? (S.wardTick % 2 === 1 ? -1 : 0) : -1;
+  const starving = S.supplies <= 0;
+  let unrest = p.order.manned ? 0 : 1; if (starving) unrest++; if (S.wards <= 0) unrest++;
+  return { posts: p, supplies, wards, unrest, heal: starving ? 0 : where === 'keep' && p.infirmary.manned ? 3 : 1, forge: where === 'keep' && p.forge.manned };
+}
+function rest(S, where) {
+  const f = forecast(S, where), notes = [], before = { supplies: S.supplies, wards: S.wards, unrest: S.unrest };
+  S.stats[where === 'keep' ? 'keepRests' : 'campRests']++;
+  S.supplies = Math.max(0, S.supplies + f.supplies); S.wards = Math.max(0, S.wards + f.wards); S.unrest = Math.min(10, S.unrest + f.unrest); S.wardTick++;
+  for (const c of Object.values(S.chars)) {
+    if (c.dead) continue;
+    if (c.hp <= 0) c.hp = 1; else c.hp = Math.min(c.maxhp, c.hp + f.heal);   // the fallen wake at 1, even when starving
+    c.bound = false; c.spells = c.prep.slice();
+    if (f.forge) { c.notched = false; c.ammo = c.maxammo; }
+  }
+  if (f.forge) notes.push('The forge mended weapons and refilled ammunition.');
+  if (where === 'keep') {
+    const done = S.rooms.map((r, i) => i).filter(i => S.rooms[i].cleared);
+    if (done.length && die(S, TUNE.refill) === 1) { const i = done[die(S, done.length) - 1]; S.rooms[i].cleared = false; S.rooms[i].count = Math.ceil(ROOMS[i].count / 2); notes.push(`Something has moved back into ${ROOMS[i].name.toLowerCase()}.`); }
+    S.place = 'keep'; S.out = [];
+  }
+  if (before.supplies > 0 && !S.supplies) notes.push('The stores are empty. No one heals by resting now, and unrest grows.');
+  if (before.wards > 2 && S.wards <= 2) notes.push('The wards gutter. One more of the dead rises in every room.');
+  if (before.wards > 0 && !S.wards) notes.push('The wards are out. The dead are in the courtyard.');
+  checkMutiny(S, notes);
+  S.day++;
+  S.journal.push({ day: S.day - 1, where, ...before, to: { supplies: S.supplies, wards: S.wards, unrest: S.unrest }, notes });
+  return { notes, before, f };
+}
+// Camping: roll for a night attack before the rest takes effect.
+const nightRoll = S => die(S, 4) === 1;
+
+const API = { W, H, WEAPONS, SPELLS, MONSTERS, PEOPLE, PLAYER, POSTS, ROOMS, START, TUNE, newGame, setParty, hire, members, units, up, able, dist, reach, needed, preview, engaged, nearest, defaultOrder, startFight, resolveRound, retreat, endFight, nextRoom, fieldCure, posts, forecast, rest, nightRoll, die, dice, strike, turnUndead, over, find };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Keep = API;
+})(typeof self !== 'undefined' ? self : this);

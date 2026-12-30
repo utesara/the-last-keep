@@ -1,0 +1,55 @@
+// Plays whole runs with a simple bot. Usage: node sim.js [runs]
+const K = require('./engine.js');
+const RETREAT = 0.5;
+function orders(S) {
+  const o = {}, F = S.fight, ms = K.members(S).filter(K.able), foes = F.foes.filter(f => !f.dead), busy = new Set();
+  for (const u of ms) {
+    const near = K.nearest(S, u); if (!near) continue;
+    const down = K.members(S).find(m => m.hp <= 0 && !m.bound && !busy.has(m.id));
+    if (u.cls === 'cleric' && F.round === 1 && !F.turned.includes(u.id)) { o[u.id] = { t: 'turn' }; continue; }
+    if (down && K.dist(u, down) <= 4 && (down.hp < -4 || u.cls === 'cleric') && !K.engaged(S, u)) { busy.add(down.id); o[u.id] = u.spells.includes('cure') ? { t: 'cast', spell: 'cure', target: down.id } : { t: 'bind', target: down.id }; continue; }
+    if (u.spells.includes('missile') && !K.engaged(S, u)) { o[u.id] = { t: 'cast', spell: 'missile', target: foes.slice().sort((a, b) => a.hp - b.hp)[0].id }; continue; }
+    if (u.ranged && u.ammo && !K.engaged(S, u)) { const clear = foes.filter(f => !K.preview(S, u, f, true).inWay.length); if (clear.length) { o[u.id] = { t: 'shoot', target: clear.sort((a, b) => K.dist(a, u) - K.dist(b, u))[0].id }; continue; } if (u.cls === 'mage') { o[u.id] = { t: 'guard' }; continue; } }
+    // Hold the line in round 1 and let them come.
+    o[u.id] = F.round === 1 && K.dist(u, near) > 3 ? { t: 'guard' } : { t: 'attack', target: near.id };
+  }
+  return o;
+}
+function fight(S, room) {
+  K.startFight(S, room);
+  while (!S.fight.result) {
+    const m = K.members(S), st = m.filter(K.able).length;
+    const foes = S.fight.foes.filter(f => !f.dead), ours = m.filter(K.able).reduce((a, c) => a + c.hp, 0), theirs = foes.reduce((a, f) => a + f.hp, 0);
+    // Leave while the fallen can still be carried out, unless the fight is nearly won.
+    if (S.fight.round > 40 || (st && st <= m.length / 2 && theirs > ours * RETREAT)) K.retreat(S); else K.resolveRound(S, orders(S));
+  }
+  const r = S.fight.result; K.endFight(S); return r;
+}
+function run(seed, p) {
+  const S = K.newGame({ seed: seed * 7919, cls: p.cls, skill: p.skill });
+  const frac = () => { const m = K.members(S); return m.reduce((a, c) => a + Math.max(0, c.hp), 0) / m.reduce((a, c) => a + c.maxhp, 0); };
+  const ok = () => (frac() >= p.press || !S.supplies) && K.members(S).every(c => c.hp > 0);
+  const cure = () => { for (const c of K.members(S)) while (c.spells.includes('cure')) { const t = K.members(S).filter(t => t.maxhp - t.hp >= 4 || t.hp <= 0).sort((a, b) => a.hp / a.maxhp - b.hp / b.maxhp)[0]; if (!t || K.fieldCure(S, c.id, t.id) == null) break; } };
+  while (!S.over && S.day < 40) {
+    if (S.place === 'keep') { let t = p.team.filter(i => !S.chars[i].dead); for (const id of Object.keys(S.chars)) if (id.startsWith('soldier') && !S.chars[id].dead && t.length < 3) t.push(id);
+      while (t.length < 3) { const id = K.hire(S); if (!id) break; t.push(id); } K.setParty(S, t); }
+    cure();
+    if (ok()) { if (S.place === 'dungeon') S.stats.pressed++; fight(S, K.nextRoom(S)); } else K.rest(S, 'keep');
+  }
+  return S;
+}
+module.exports = { run, orders, fight };
+if (require.main === module) {
+  const N = +process.argv[2] || 100, med = a => a.sort((x, y) => x - y)[a.length >> 1];
+  const names = Object.keys(K.PEOPLE), teams = [];
+  for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) for (let c = b + 1; c < 5; c++) teams.push([names[a], names[b], names[c]]);
+  const row = p => { const R = Array.from({ length: N }, (_, i) => run(i + 1, p)), w = R.filter(s => s.over === 'won');
+    const m = k => (R.reduce((a, s) => a + s[k], 0) / N).toFixed(1);
+    return `win ${(100 * w.length / N).toFixed(0).padStart(3)}%  days ${w.length ? med(w.map(s => s.day)) : '-'}  dead ${(R.reduce((a, s) => a + Object.values(s.chars).filter(c => c.dead).length, 0) / N).toFixed(2)}  supplies ${m('supplies')} wards ${m('wards')} unrest ${m('unrest')} mutiny ${(100 * R.filter(s => s.mutiny).length / N).toFixed(0)}%`; };
+  console.log('Teams (player fighter, etiquette, rest below 60%)');
+  for (const t of teams) console.log(t.join('+').padEnd(22), row({ cls: 'fighter', skill: 'order', press: .6, team: t }));
+  console.log('Press-on threshold (odile+corin+wen)');
+  for (const x of [.2, .4, .6, .8, .95]) console.log(String(x).padEnd(22), row({ cls: 'fighter', skill: 'order', press: x, team: ['odile', 'corin', 'wen'] }));
+  console.log('Player class (odile+corin+pell)');
+  for (const c of ['fighter', 'cleric', 'thief', 'mage']) console.log(c.padEnd(22), row({ cls: c, skill: 'order', press: .6, team: ['odile', 'corin', 'pell'] }));
+}

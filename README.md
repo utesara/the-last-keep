@@ -1,1 +1,37 @@
-# the-last-keep
+# The Last Keep
+
+A prototype of a single-player, party-based fantasy RPG with old-school tabletop rules. You take companions out of a failing fortress to fight through its cellars. Every night's rest costs the keep something, and every companion you take leaves a post empty.
+
+This version tests one question: is choosing between pressing on and resting interesting? It has three linked fights, three keep meters and five posts.
+
+## Play
+
+Open `index.html` in a browser. There is nothing to install or build.
+
+## Files
+
+- `engine.js`: rules, fights and the keep. It has no display code, and its state is plain JSON with seeded dice.
+- `game.js`, `index.html`: the screens.
+- `sim.js`: a simple bot that plays whole runs, for tuning.
+- `test/`: rules tests.
+
+## Develop
+
+With Node.js installed:
+
+```bash
+npm test
+```
+
+```bash
+npm run sim
+```
+
+Tuning numbers are in `START`, `TUNE` and `ROOMS` in `engine.js`.
+
+## Known gaps
+
+- In simulation, reckless play is not punished enough, and the forge and infirmary cost too little to leave empty.
+- Mages are the weakest player class.
+- Ability scores are fixed and nobody levels up.
+- Rule numbers were written from memory and need checking.
