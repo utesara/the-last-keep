@@ -2,7 +2,7 @@
 
 A prototype of a single-player, party-based fantasy RPG with old-school tabletop rules. You take companions out of a failing fortress to fight through its cellars. Every night's rest costs the keep something, and every companion you take leaves a post empty.
 
-This version tests one question: is choosing between pressing on and resting interesting? It has rolled characters, levels 1 and 2, four linked fights, three keep meters and five posts.
+This version tests one question: is choosing between pressing on and resting interesting? It has rolled characters, levels 1 and 2, an eight-room dungeon level with a branching route, three keep meters and five posts.
 
 ## Play
 
@@ -32,7 +32,7 @@ Tuning numbers are in `START`, `TUNE` and `ROOMS` in `engine.js`.
 ## Known gaps
 
 - Balance has only been checked with a simple bot, not by people.
-- For the bot, win rates run from 49% to 88% depending on companions. Odile, Pell and Wen together are weakest; Brannoc's parties are among the strongest.
+- For the bot, win rates run from 49% to 86% depending on companions. Parties with only one fighter are weakest.
 - Thieves and mages win less often than fighters and clerics.
 - Levels stop at 2, and companions have fixed scores.
 - House rules in character creation: Intelligence 14 gives a second skill, and Charisma 13 gives one free soldier.
