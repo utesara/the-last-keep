@@ -34,5 +34,6 @@ Tuning numbers are in `START`, `TUNE` and `ROOMS` in `engine.js`.
 - Balance has only been checked with a simple bot, not by people.
 - For the bot, win rates run from 49% to 88% depending on companions. Odile, Pell and Wen together are weakest; Brannoc's parties are among the strongest.
 - Thieves and mages win less often than fighters and clerics.
-- Ability scores are fixed and nobody levels up.
+- Nobody levels up, and companions have fixed scores.
+- House rules in character creation: Intelligence 14 gives a second skill, and Charisma 13 gives one free soldier.
 - Rule numbers were written from memory and need checking.

@@ -81,6 +81,68 @@ function rnd(S) {
 const die = (S, d) => 1 + Math.floor(rnd(S) * d);
 const dice = (S, n, d, b = 0) => { let t = b; while (n--) t += die(S, d); return t; };
 
+// ---------- character creation ----------
+const ABIL = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+// Racial minimums and maximums apply to the scores as rolled, before adjustment.
+const RACES = {
+  human:    { name: 'Human', classes: ['fighter', 'cleric', 'thief', 'mage'], min: {}, max: {}, adj: {}, mv: 12, note: 'Any class.' },
+  dwarf:    { name: 'Dwarf', classes: ['fighter', 'cleric', 'thief'], min: { str: 8, con: 11 }, max: { dex: 17, cha: 17 }, adj: { con: 1, cha: -1 }, mv: 6, note: 'Constitution +1, Charisma -1. Slow.' },
+  elf:      { name: 'Elf', classes: ['fighter', 'cleric', 'thief', 'mage'], min: { dex: 6, con: 7, int: 8, cha: 8 }, max: {}, adj: { dex: 1, con: -1 }, mv: 12, note: 'Dexterity +1, Constitution -1. +1 to hit with swords and bows. Ghouls cannot paralyze you.' },
+  halfelf:  { name: 'Half-elf', classes: ['fighter', 'cleric', 'thief', 'mage'], min: { dex: 6, con: 6, int: 4 }, max: {}, adj: {}, mv: 12, note: 'Any class here, with no adjustments.' },
+  halfling: { name: 'Halfling', classes: ['fighter', 'cleric', 'thief'], min: { str: 7, dex: 7, con: 10, int: 6 }, max: { wis: 17 }, adj: { dex: 1, str: -1 }, mv: 6, note: 'Dexterity +1, Strength -1. +1 to hit with slings. Slow.' },
+};
+const CLASSES = {
+  fighter: { name: 'Fighter', min: { str: 9 }, die: 10, ac: 4, kit: 'Chain mail, shield, long sword, mace, short bow', weights: { str: 10, con: 8, dex: 7, cha: 3, int: 2, wis: 1 } },
+  cleric:  { name: 'Cleric', min: { wis: 9 }, die: 8, ac: 4, kit: 'Chain mail, shield, mace, sling', weights: { wis: 10, con: 8, dex: 7, str: 6, cha: 3, int: 2 } },
+  thief:   { name: 'Thief', min: { dex: 9 }, die: 6, ac: 8, kit: 'Leather armor, short sword, club, short bow', weights: { dex: 10, con: 8, str: 7, int: 3, cha: 2, wis: 1 } },
+  mage:    { name: 'Mage', min: { int: 9 }, die: 4, ac: 10, kit: 'Staff and darts', weights: { int: 10, dex: 9, con: 8, cha: 3, str: 2, wis: 1 } },
+};
+// 'arrange': 4d6, drop the lowest, place as you like. 'order': 3d6 straight down the list.
+function rollScores(S, method = 'arrange') {
+  const n = method === 'order' ? 3 : 4;
+  const sets = ABIL.map(() => { const d = Array.from({ length: n }, () => die(S, 6)); const drop = n === 4 ? d.indexOf(Math.min(...d)) : -1; return { dice: d, drop, total: d.reduce((a, b) => a + b, 0) - (drop < 0 ? 0 : d[drop]) }; });
+  return { method, sets, pct: die(S, 100) };        // pct: exceptional Strength, used only by fighters with 18
+}
+const asScores = list => Object.fromEntries(ABIL.map((a, i) => [a, list[i]]));
+function strMods(str, pct) {
+  if (str >= 18 && pct) return pct <= 50 ? [1, 3] : pct <= 75 ? [2, 3] : pct <= 90 ? [2, 4] : pct <= 99 ? [2, 5] : [3, 6];
+  return str <= 3 ? [-3, -1] : str <= 5 ? [-2, -1] : str <= 7 ? [-1, 0] : str <= 15 ? [0, 0] : str === 16 ? [0, 1] : str === 17 ? [1, 1] : [1, 2];
+}
+const dexMissile = d => d <= 5 ? d - 6 : d <= 15 ? 0 : d === 16 ? 1 : d <= 18 ? 2 : 3;
+const dexArmor = d => d <= 6 ? 7 - d : d <= 14 ? 0 : -Math.min(4, d - 14);
+const conHp = (c, fighter) => c <= 3 ? -2 : c <= 6 ? -1 : c <= 14 ? 0 : c <= 16 ? c - 14 : fighter ? c - 14 : 2;
+const short = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+// What stops this combination, in plain words. Empty when it is legal.
+function problems(race, cls, base) {
+  const R = RACES[race], C = CLASSES[cls], out = [];
+  if (!R.classes.includes(cls)) return [`${R.name} characters cannot be ${C.name.toLowerCase()}s.`];
+  for (const a in R.min) if (base[a] < R.min[a]) out.push(`${R.name} needs ${short[a]} ${R.min[a]} or more.`);
+  for (const a in R.max) if (base[a] > R.max[a]) out.push(`${R.name} needs ${short[a]} ${R.max[a]} or less.`);
+  for (const a in C.min) if (base[a] + (R.adj[a] || 0) < C.min[a]) out.push(`${C.name} needs ${short[a]} ${C.min[a]} or more.`);
+  return out;
+}
+// Best legal arrangement of six totals for a class, or null.
+function arrange(race, cls, list) {
+  const w = CLASSES[cls].weights; let best = null, top = -1;
+  const go = (left, got) => {
+    if (!left.length) { const b = asScores(got); const v = ABIL.reduce((t, a) => t + b[a] * w[a], 0); if (v > top && !problems(race, cls, b).length) { top = v; best = got; } return; }
+    left.forEach((x, i) => { if (left.indexOf(x) === i) go([...left.slice(0, i), ...left.slice(i + 1)], [...got, x]); });
+  };
+  go(list, []); return best;
+}
+function buildHero({ name, race, cls, base, pct }) {
+  const R = RACES[race], C = CLASSES[cls], P = PLAYER[cls], s = {};
+  for (const a of ABIL) s[a] = base[a] + (R.adj[a] || 0);
+  const exc = cls === 'fighter' && s.str === 18 && race !== 'halfling' ? pct : 0, [hit, dmg] = strMods(s.str, exc);
+  const h = { name, race: R.name, cls, scores: s, pct: exc, maxhp: Math.max(1, C.die + conHp(s.con, cls === 'fighter')), ac: C.ac + dexArmor(s.dex), mv: R.mv, hit, dmg, rhit: dexMissile(s.dex), melee: P.melee, ranged: P.ranged, ammo: P.ammo };
+  if (cls === 'cleric') { h.prep = P.prep.slice(0, s.wis >= 14 ? 3 : s.wis === 13 ? 2 : 1); h.fail = Math.max(0, (13 - s.wis) * 5); }
+  // The specialist (transmuter) needs Dexterity 15 and is open to humans and half-elves.
+  if (cls === 'mage') h.prep = s.dex >= 15 && ['human', 'halfelf'].includes(race) ? ['missile', 'burning'] : ['missile'];
+  h.skillCount = s.int >= 14 ? 2 : 1;
+  h.leader = s.cha >= 13;
+  return h;
+}
+
 // ---------- setup ----------
 function person(id, def) {
   return Object.assign({ id, side: 'party', hp: def.maxhp, thac0: 20, rhit: 0, post: null, race: 'Human', mv: 12,
@@ -88,22 +150,26 @@ function person(id, def) {
     JSON.parse(JSON.stringify(def)), { spells: (def.prep || []).slice() });
 }
 function newGame(o = {}) {
-  const cls = o.cls || 'fighter';
-  const S = { v: 1, seed: (o.seed ?? 1) | 0, day: 1, ...START, skill: o.skill || 'order', chars: {}, party: ['you'],
+  const cls = o.hero ? o.hero.cls : o.cls || 'fighter';
+  const skills = (o.skills || [o.skill || 'order']).slice(0, o.hero ? o.hero.skillCount : 1);
+  const S = { v: 1, seed: (o.seed ?? 1) | 0, day: 1, ...START, skill: skills[0], skills, chars: {}, party: ['you'],
     rooms: ROOMS.map(r => ({ cleared: false, count: r.count })), room: 0, place: 'keep', out: [], wardTick: 0, xp: 0,
     soldiers: 0, mutiny: false, over: null, fight: null, journal: [], stats: { pressed: 0, keepRests: 0, campRests: 0, retreats: 0, rounds: 0 } };
-  S.chars.you = person('you', { ...PLAYER[cls], name: o.name || 'The Stranger', cls });
+  S.chars.you = person('you', o.hero || { ...PLAYER[cls], name: o.name || 'The Stranger', cls });
   for (const k in PEOPLE) S.chars[k] = person(k, PEOPLE[k]);
   return S;
 }
 const setParty = (S, ids) => { S.party = ['you', ...ids.filter(i => i !== 'you' && S.chars[i] && !S.chars[i].dead)].slice(0, 4); };
 function hire(S) {
   if (S.soldiers >= 3 || S.mutiny) return null;
-  const id = 'soldier' + (++S.soldiers);
+  const cost = draftCost(S), id = 'soldier' + (++S.soldiers);
   S.chars[id] = person(id, { name: ['Private Dace', 'Private Orrin', 'Private Tull'][S.soldiers - 1], cls: 'fighter', maxhp: 10, ac: 5, hit: 0, dmg: 0, melee: ['spear', 'club'] });
-  S.unrest = Math.min(10, S.unrest + 1); checkMutiny(S);
+  S.unrest = Math.min(10, S.unrest + cost); checkMutiny(S);
   return id;
 }
+// Charisma 13 or more talks the first soldier into volunteering.
+const draftCost = S => S.chars.you.leader && !S.chars.you.dead && !S.soldiers ? 0 : 1;
+const skillsOf = S => S.skills || [S.skill];
 const members = S => S.party.map(i => S.chars[i]).filter(c => !c.dead);
 
 // ---------- grid ----------
@@ -144,8 +210,13 @@ function bestWeapon(u, t) {
   const avg = k => { const w = WEAPONS[k]; const v = (w.d + 1) / 2 + w.b + u.dmg; return t.halfEdged && !w.blunt ? v / 2 : v; };
   return u.melee.slice().sort((a, b) => avg(b) - avg(a))[0];
 }
+function knack(u, key) {
+  if (u.race === 'Elf' && ['sword', 'short', 'bow'].includes(key)) return 1;
+  return u.scores && u.race === 'Halfling' && key === 'sling' ? 1 : 0;      // Pell's is already in the listed numbers
+}
 function needed(S, a, t, ranged) {
   let bonus = ranged ? (a.rhit || 0) : (a.hit || 0);
+  if (a.side === 'party') bonus += knack(a, ranged ? a.ranged : bestWeapon(a, t));
   if (a.fx.bless) bonus++;
   if (a.notched && !ranged) bonus--;
   if (a.side === 'foe' && t.fx.prot) bonus -= 2;
@@ -174,6 +245,7 @@ function strike(S, a, t, ev, o = {}) {
     thief = !ranged && a.cls === 'thief' && flanked(S, a, t);
     if (thief) dmg *= 2;
     if (!ranged) dmg += a.dmg;
+    dmg = Math.max(1, dmg);
     if (t.halfEdged && !w.blunt) dmg = Math.max(1, Math.floor(dmg / 2));
     if (!ranged && r === 1 && !a.notched) { a.notched = true; }
   }
@@ -183,7 +255,7 @@ function strike(S, a, t, ev, o = {}) {
   if (a.side === 'party' && !ranged && r === 1) ev.push({ t: 'note', text: `${a.name}'s weapon is notched: -1 to hit until the forge mends it.` });
   if (!hit) return;
   hurt(S, t, dmg, ev);
-  if (a.paralyze && up(t) && !t.fx.para) {
+  if (a.paralyze && t.race !== 'Elf' && up(t) && !t.fx.para) {
     const s = die(S, 20), n = SAVE_PARA[t.cls];
     if (s < n) { t.fx.para = dice(S, 1, 6, 2); ev.push({ t: 'para', id: t.id, text: `${t.name} is paralyzed for ${t.fx.para} rounds.`, roll: `save needs ${n}, rolled ${s}` }); }
   }
@@ -246,6 +318,7 @@ function cast(S, u, o, ev) {
   }
   if (sp.target === 'ally') { t = t || u; if (t.dead) return; if (t !== u && !approach(S, u, t, ev)) { ev.push({ t: 'note', text: `${u.name} could not reach ${t.name}. The spell is kept.` }); return; } }
   if (!able(u) || !spend(u, o.spell)) return;
+  if (u.fail && die(S, 100) <= u.fail) { ev.push({ t: 'fizzle', id: u.id, text: `${u.name}'s ${sp.name} fails. Low Wisdom: ${u.fail}% chance.` }); return; }
   const say = text => ev.push({ t: 'cast', id: u.id, to: t && t.id, spell: o.spell, hp: t && t.hp, text });
   if (o.spell === 'cure') { const n = heal(S, t); say(`${u.name} heals ${t.name} for ${n}.`); }
   if (o.spell === 'prot') { t.fx.prot = 4; say(`${u.name} protects ${t.name}.`); }
@@ -380,13 +453,13 @@ function retreat(S) {
 const endFight = S => { S.fight = null; };
 const nextRoom = S => S.rooms.findIndex(r => !r.cleared);
 // Cure Light Wounds between fights.
-function fieldCure(S, by, to) { const a = S.chars[by], t = S.chars[to]; if (a.dead || a.hp <= 0 || t.dead || t.hp >= t.maxhp || !spend(a, 'cure')) return null; return heal(S, t); }
+function fieldCure(S, by, to) { const a = S.chars[by], t = S.chars[to]; if (a.dead || a.hp <= 0 || t.dead || t.hp >= t.maxhp || !spend(a, 'cure')) return null; if (a.fail && die(S, 100) <= a.fail) return 0; return heal(S, t); }
 
 // ---------- the keep ----------
 function posts(S, away = S.out, home = true) {
   const r = {};
   for (const k in POSTS) { const who = Object.values(S.chars).find(c => c.post === k);
-    const you = home && S.skill === k && !S.chars.you.dead;
+    const you = home && skillsOf(S).includes(k) && !S.chars.you.dead;
     r[k] = { who, manned: !S.mutiny && (you || (!who.dead && !away.includes(who.id))), byYou: you && (who.dead || away.includes(who.id)) }; }
   return r;
 }
@@ -440,6 +513,6 @@ function rest(S, where) {
 // Camping: roll for a night attack before the rest takes effect.
 const nightRoll = S => die(S, 4) === 1;
 
-const API = { W, H, WEAPONS, SPELLS, MONSTERS, PEOPLE, PLAYER, POSTS, ROOMS, START, TUNE, newGame, setParty, hire, members, units, up, able, dist, reach, needed, preview, engaged, nearest, defaultOrder, startFight, resolveRound, retreat, endFight, nextRoom, fieldCure, posts, forecast, rest, nightRoll, die, dice, strike, turnUndead, over, find };
+const API = { W, H, WEAPONS, SPELLS, MONSTERS, PEOPLE, PLAYER, POSTS, ABIL, RACES, CLASSES, rollScores, asScores, problems, arrange, buildHero, strMods, dexMissile, dexArmor, conHp, draftCost, skillsOf, ROOMS, START, TUNE, newGame, setParty, hire, members, units, up, able, dist, reach, needed, preview, engaged, nearest, defaultOrder, startFight, resolveRound, retreat, endFight, nextRoom, fieldCure, posts, forecast, rest, nightRoll, die, dice, strike, turnUndead, over, find };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Keep = API;
 })(typeof self !== 'undefined' ? self : this);

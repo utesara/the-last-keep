@@ -7,6 +7,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const first = c => c.id === 'you' ? c.name : c.name.replace('Private ', '').split(' ')[0];
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(G)); } catch {} };
+const plus = n => n > 0 ? '+' + n : n < 0 ? '\u2212' + -n : '+0';
+const LONG = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 const signed = n => n > 0 ? '+' + n : n === 0 ? 'no change' : '\u2212' + -n;
 
 // ---------- drawings ----------
@@ -25,7 +27,8 @@ function sprite(u) {
     mage: `<path d="M14 16V-12" stroke="#8b6b4a" stroke-width="3"/><circle cx="14" cy="-13" r="4" fill="#83d3cb"/>` }[u.cls];
   const hat = { fighter: `<path d="M-8-10q0-9 8-9t8 9z" fill="#cfc7d6" stroke="${INK}" stroke-width="1.2"/>`, cleric: `<path d="M-9-5q-1-13 9-13t9 13l-3-5h-12z" fill="#fff" stroke="${INK}" stroke-width="1.2"/>`,
     thief: `<path d="M-9-4q-2-14 9-15 11 1 9 15l-3-6h-12z" fill="${c}" stroke="${INK}" stroke-width="1.2"/>`, mage: `<path d="M-11-11Q0-15 11-11L2-27z" fill="${c}" stroke="${INK}" stroke-width="1.2"/>` }[u.cls];
-  return `<path d="M-11 16L-8-1q8-6 16 0l3 17z" fill="${c}" stroke="${INK}" stroke-width="1.2"/><path d="M0-4q5 0 8 3l3 17H0z" fill="#0003"/><circle cy="-9" r="7.5" fill="${skin}"/><path d="M-3-8v2M3-8v2" stroke="${INK}" stroke-width="2"/>${hat}${gear}`;
+  const small = /Dwarf|Halfling/.test(u.race), ears = /lf$/.test(u.race) && u.race !== 'Dwarf' ? `<path d="M-6-9l-8-5 3 8zM6-9l8-5-3 8z" fill="${skin}" stroke="${INK}" stroke-width="1"/>` : '', beard = u.race === 'Dwarf' ? '<path d="M-7-7q7 3 14 0-1 13-7 14-6-1-7-14z" fill="#a4532b"/>' : '';
+  return `<g transform="${small ? 'translate(0 3) scale(.86)' : 'scale(1)'}"><path d="M-11 16L-8-1q8-6 16 0l3 17z" fill="${c}" stroke="${INK}" stroke-width="1.2"/><path d="M0-4q5 0 8 3l3 17H0z" fill="#0003"/><circle cy="-9" r="7.5" fill="${skin}"/><path d="M-3-8v2M3-8v2" stroke="${INK}" stroke-width="2"/>${beard}${ears}${hat}${gear}</g>`;
 }
 // The keep above, the cellars below. Lit rooms are cleared.
 function scene(S) {
@@ -65,7 +68,7 @@ const on = (sel, fn) => app.querySelectorAll(sel).forEach(e => e.addEventListene
 
 // ---------- screens ----------
 function render() {
-  if (!G) return startScreen();
+  if (!G) { saveDraft(); return draft ? createScreen() : startScreen(); }
   save();
   if (G.S.fight) return fightScreen();
   if (G.S.over) return endScreen();
@@ -75,17 +78,83 @@ function startScreen() {
   const cls = { fighter: 'Fighter: 12 hit points, armor class 4, sword and bow', cleric: 'Cleric: 9 hit points, three spells, turns undead', thief: 'Thief: 7 hit points, backstabs flanked enemies', mage: 'Mage: 5 hit points, two spells, darts' };
   app.innerHTML = `${scene()}<h1 style="margin-top:14px">The Last Keep</h1>
   <p>The lord is dead, the wards are failing, and the dead are getting up in the cellars. Clear three rooms and mend the ward-stone before the keep comes apart. Time only passes when you rest.</p>
-  <div class="cards"><label>Your name<input id="name" maxlength="24" value="The Stranger"></label>
+  <button class="go" id="roll">Create your character</button>
+  <details><summary>Skip this and use a ready-made character</summary><div class="cards"><label>Your name<input id="name" maxlength="24" value="The Stranger"></label>
   <label>Your class<select id="cls">${Object.keys(cls).map(k => `<option value="${k}">${cls[k]}</option>`).join('')}</select></label>
   <label>Your one useful skill<select id="skill">${Object.entries(K.POSTS).map(([k, p]) => `<option value="${k}">${p.skill}: covers the ${p.name.toLowerCase()} post</option>`).join('')}</select></label></div>
   <p class="dim">Your skill covers its post on any night you rest in the keep.</p>
-  <button class="go" id="begin">Enter the keep</button>`;
+  <button id="begin">Enter the keep</button></details>`;
+  app.querySelector('#roll').onclick = () => { draft = draft || newDraft(); render(); scrollTo(0, 0); };
   app.querySelector('#begin').onclick = () => {
     const v = id => app.querySelector('#' + id).value;
     const S = K.newGame({ seed: Math.floor(Math.random() * 2 ** 31), cls: v('cls'), skill: v('skill'), name: v('name').trim() || 'The Stranger' });
     G = { S, orders: {}, sel: 'you', mode: null, log: [], choices: [], notes: [], camp: false, fresh: true }; render(); scrollTo(0, 0);
   };
 }
+// ---------- character creation ----------
+let draft = null;       // { roll, order: [index of the set in each ability], held, race, cls, name, skills, rolls }
+let picked = null, tumbling = false;
+const saveDraft = () => { try { draft ? localStorage.setItem(KEY + '-draft', JSON.stringify(draft)) : localStorage.removeItem(KEY + '-draft'); } catch {} };
+const throwDice = m => K.rollScores({ seed: Math.floor(Math.random() * 2 ** 31) }, m);
+const newDraft = () => ({ roll: null, order: [0, 1, 2, 3, 4, 5], held: null, race: 'human', cls: 'fighter', name: '', skills: ['order'], rolls: 0, method: 'arrange' });
+const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, 1], [-1, 1], [1, -1]], 5: [[-1, -1], [1, 1], [-1, 1], [1, -1], [0, 0]], 6: [[-1, -1], [1, 1], [-1, 1], [1, -1], [-1, 0], [1, 0]] };
+const dieSvg = (n, off, k) => `<svg class="die${off ? ' off' : ''}${tumbling ? ' tumble' : ''}" style="animation-delay:${k * 25}ms" viewBox="-12 -12 24 24" aria-hidden="true"><rect x="-10" y="-10" width="20" height="20" rx="4" fill="#f3ead9"/><path d="M-10 4v2q0 4 4 4H6q4 0 4-4V4q0 3-4 3H-6q-4 0-4-3z" fill="#c3b5a4"/>${PIPS[n].map(([x, y]) => `<circle cx="${x * 5}" cy="${y * 5 - 1}" r="2" fill="${INK}"/>`).join('')}</svg>`;
+// What each score does for this character, in game terms.
+function effect(a, h) {
+  const s = h.scores;
+  if (a === 'str') return `${h.pct ? `18/${String(h.pct % 100).padStart(2, '0')}: ` : ''}${plus(h.hit)} to hit, ${plus(h.dmg)} damage in melee`;
+  if (a === 'dex') { const v = K.dexArmor(s.dex); return `${plus(h.rhit)} to hit at range, armor class ${v ? (v < 0 ? -v + ' better' : v + ' worse') : 'unchanged'}`; }
+  if (a === 'con') return `${plus(K.conHp(s.con, h.cls === 'fighter'))} hit points`;
+  if (a === 'int') return h.skillCount === 2 ? 'Two useful skills' : 'One useful skill (two at 14)';
+  if (a === 'wis') return h.cls === 'cleric' ? `${h.prep.length} spell${h.prep.length > 1 ? 's' : ''} a day${h.fail ? `, each fails ${h.fail}% of the time` : ''}` : 'Matters only to clerics';
+  return h.leader ? 'Your first drafted soldier causes no unrest' : 'No effect (first soldier volunteers at 13)';
+}
+function createScreen() {
+  const D = draft, R = D.roll;
+  if (!R) {
+    app.innerHTML = `${scene()}<h1 style="margin-top:14px">Who goes there?</h1><p>Sergeant Hald holds a lantern to your face. \u201cWe\u2019re not turning anyone away. We\u2019re not feeding anyone useless, either. What are you made of?\u201d</p>
+    <div class="choice"><button class="go" data-m="arrange"><b>Roll 4d6</b>Drop the lowest die, six times. Place the scores as you like.</button><button data-m="order"><b>Roll 3d6 in order</b>Take what you get, straight down the list. Much harder.</button></div><button id="back">Back</button>`;
+    on('[data-m]', d => roll(d.m)); app.querySelector('#back').onclick = () => { draft = null; render(); }; return;
+  }
+  const totals = D.order.map(i => R.sets[i].total), base = K.asScores(totals), bad = K.problems(D.race, D.cls, base), h = K.buildHero({ name: D.name, race: D.race, cls: D.cls, base, pct: R.pct });
+  D.skills = D.skills.slice(-h.skillCount); const free = R.method === 'arrange', race = K.RACES[D.race], canArrange = free && K.arrange(D.race, D.cls, totals);
+  const w = K.WEAPONS, sum = totals.reduce((a, b) => a + b, 0);
+  app.innerHTML = `<h1>Who goes there?</h1><p class="dim">${free ? 'Tap one score, then another, to swap them.' : '3d6 in order: the scores stay where they fell.'}</p>
+  <div class="two"><section><div class="scores">${K.ABIL.map((a, k) => { const s = R.sets[D.order[k]], adj = race.adj[a] || 0;
+    return `<button data-ab="${k}" aria-pressed="${picked === k}" ${free ? '' : 'disabled'} aria-label="${LONG[a]} ${s.total + adj}, ${effect(a, h)}"><span class="num">${s.total + adj}</span><span><b>${LONG[a]}</b>${adj ? ` <small>rolled ${s.total}, ${race.name.toLowerCase()} ${plus(adj)}</small>` : ''}<small style="display:block">${effect(a, h)}</small></span><span class="dice">${s.dice.map((n, i) => dieSvg(n, i === s.drop, k * 4 + i)).join('')}</span></button>`; }).join('')}</div>
+  <div class="row" style="margin-top:10px"><button id="again">Roll again</button>${free ? `<button id="auto" ${canArrange ? '' : 'disabled'}>Arrange for a ${D.cls}</button>` : ''}<button id="hold">Set this roll aside</button>${D.held ? `<button id="recall">Bring back the ${D.held.sum}</button>` : ''}</div>
+  <p class="dim">Total ${sum}. Average for this method is ${free ? 73 : 63}. Rolls so far: ${D.rolls}.</p></section>
+  <section><h3 id="lr">Race</h3><div class="row" role="group" aria-labelledby="lr">${Object.entries(K.RACES).map(([k, r]) => `<button data-race="${k}" aria-pressed="${k === D.race}">${r.name}</button>`).join('')}</div><p class="dim">${race.note}</p>
+  <h3 id="lc">Class</h3><div class="row" role="group" aria-labelledby="lc">${Object.entries(K.CLASSES).map(([k, c]) => `<button data-cls="${k}" aria-pressed="${k === D.cls}" ${race.classes.includes(k) ? '' : 'disabled'}>${c.name}</button>`).join('')}</div><p class="dim">${K.CLASSES[D.cls].kit}.${D.cls === 'mage' ? h.prep.length === 2 ? ' Specialist: Burning Hands as a bonus spell.' : ' One spell. Humans and half-elves with Dexterity 15 can specialize for a second.' : D.cls === 'cleric' ? ' Turns undead.' : D.cls === 'thief' ? ' Backstabs flanked enemies for double damage.' : ''}</p>
+  <h3 id="ls">Useful skill${h.skillCount === 2 ? 's: choose two' : ''}</h3><div class="row" role="group" aria-labelledby="ls">${Object.entries(K.POSTS).map(([k, p]) => `<button data-skill="${k}" aria-pressed="${D.skills.includes(k)}">${p.skill}</button>`).join('')}</div><p class="dim">Covers ${D.skills.map(k => K.POSTS[k].name.toLowerCase()).join(' and ')} duty on nights you rest in the keep.</p>
+  <div class="card sheet"><svg viewBox="-24 -32 48 56" aria-hidden="true">${sprite({ ...h, id: 'you', side: 'party' })}</svg><div><label for="name">Name</label><input id="name" maxlength="24" placeholder="The Stranger" value="${esc(D.name)}">
+  <p><b>${h.maxhp}</b> hit points, armor class <b>${h.ac}</b>, moves <b>${h.mv}</b></p><p><small>${h.melee.map(k => `${cap(w[k].name)} ${dmgText(w[k], h.dmg)}`).join(', ')}. ${cap(w[h.ranged].name)} ${dmgText(w[h.ranged], 0)}${w[h.ranged].shots > 1 ? `, ${w[h.ranged].shots} a round` : ''}.</small></p></div></div>
+  ${bad.length ? `<p class="warn">${bad.join('<br>')}${canArrange ? '<br>Another arrangement of these scores would work.' : ''}</p>` : ''}
+  <div class="row"><button class="go" id="enter" ${bad.length || D.skills.length < h.skillCount ? 'disabled' : ''}>Enter the keep</button><button id="back">Start over</button></div></section></div>`;
+  const q = s => app.querySelector(s), redo = sel => { render(); if (sel) app.querySelector(sel)?.focus(); };
+  on('[data-ab]', d => { const k = +d.ab; if (picked == null) picked = k; else { [D.order[picked], D.order[k]] = [D.order[k], D.order[picked]]; picked = null; } redo(`[data-ab="${k}"]`); });
+  on('[data-race]', d => { D.race = d.race; if (!K.RACES[d.race].classes.includes(D.cls)) D.cls = 'fighter'; redo(`[data-race="${d.race}"]`); });
+  on('[data-cls]', d => { D.cls = d.cls; redo(`[data-cls="${d.cls}"]`); });
+  on('[data-skill]', d => { const k = d.skill; D.skills = D.skills.includes(k) ? (D.skills.length > 1 ? D.skills.filter(x => x !== k) : D.skills) : [...D.skills, k].slice(-h.skillCount); redo(`[data-skill="${k}"]`); });
+  q('#name').oninput = e => { D.name = e.target.value; saveDraft(); };
+  q('#again').onclick = () => roll(R.method);
+  if (q('#auto')) q('#auto').onclick = () => { const left = D.order.slice(); D.order = canArrange.map(v => left.splice(left.findIndex(i => R.sets[i].total === v), 1)[0]); picked = null; redo('#auto'); };
+  q('#hold').onclick = () => { D.held = { roll: R, order: D.order.slice(), sum }; redo('#again'); };
+  if (q('#recall')) q('#recall').onclick = () => { const now = { roll: R, order: D.order.slice(), sum }; D.roll = D.held.roll; D.order = D.held.order; D.held = now; picked = null; redo('#recall'); };
+  q('#back').onclick = () => { draft = null; picked = null; render(); scrollTo(0, 0); };
+  q('#enter').onclick = () => {
+    h.name = D.name.trim() || 'The Stranger';
+    const S = K.newGame({ seed: Math.floor(Math.random() * 2 ** 31), hero: h, skills: D.skills });
+    G = { S, orders: {}, sel: 'you', mode: null, log: [], choices: [], notes: [], camp: false, fresh: true, rolls: D.rolls, method: R.method }; draft = null; picked = null; saveDraft(); render(); scrollTo(0, 0);
+  };
+}
+const dmgText = (w, b) => `${w.n}d${w.d}${w.b + b ? (w.b + b > 0 ? '+' : '\u2212') + Math.abs(w.b + b) : ''}`;
+function roll(m) {
+  const D = draft; D.roll = throwDice(m); D.method = m; D.order = [0, 1, 2, 3, 4, 5]; D.rolls++; picked = null;
+  tumbling = true; render(); tumbling = false; app.querySelector('#again')?.focus();
+}
+const scoreLine = c => c.scores ? K.ABIL.map(a => `${LONG[a].slice(0, 3)} ${c.scores[a]}${a === 'str' && c.pct ? '/' + String(c.pct % 100).padStart(2, '0') : ''}`).join(', ') : '';
+const skillText = S => K.skillsOf(S).map(k => `${K.POSTS[k].skill} (${K.POSTS[k].name.toLowerCase()})`).join(' and ');
 function prepBox(c) {
   if (!c.prep.length || c.dead) return '';
   const opts = Object.entries(K.SPELLS).filter(([, s]) => s.cls === c.cls);
@@ -98,17 +167,17 @@ function keepScreen() {
   app.innerHTML = `${scene(S)}<div class="row" style="justify-content:space-between;margin-top:12px"><h1>Day ${S.day}</h1><button id="restart">New game</button></div>
   ${meters(S, f)}${notes()}
   <div class="two"><section><h2>Who goes down with you?</h2><p class="dim">Pick up to three. Their post stays empty tonight.</p>
-  <div class="cards">${people.map(c => { const p = c.post && K.POSTS[c.post], picked = going.includes(c.id), covered = p && S.skill === c.post;
+  <div class="cards">${people.map(c => { const p = c.post && K.POSTS[c.post], picked = going.includes(c.id), covered = p && K.skillsOf(S).includes(c.post);
     return `<button data-who="${c.id}" aria-pressed="${picked}" ${c.dead || c.hp <= 0 || (!picked && going.length >= 3) ? 'disabled' : ''}><b style="display:flex;justify-content:space-between"><span>${esc(c.name)}</span><span>${hpText(c)}</span></b>${c.dead ? '' : hpBar(c)}<small>${c.race} ${c.cls}, armor class ${c.ac}${c.notched ? ', notched weapon' : ''}${c.maxammo ? `, ${c.ammo} shots` : ''}<br>${p ? `If gone: ${covered ? 'you cover the ' + p.name.toLowerCase() : p.empty.toLowerCase()}` : 'No post to leave'}</small></button>`; }).join('')}</div>
-  <p><button id="hire" ${S.soldiers >= 3 || S.mutiny ? 'disabled' : ''}>Draft a soldier (unrest +1)</button></p></section>
-  <section><h2>You</h2><div class="card"><b><span>${esc(you.name)}</span><span>${hpText(you)}</span></b>${hpBar(you)}<small>${cap(you.cls)}, armor class ${you.ac}. ${K.POSTS[S.skill].skill}: covers the ${K.POSTS[S.skill].name.toLowerCase()} post when you sleep here.</small></div>
+  <p><button id="hire" ${S.soldiers >= 3 || S.mutiny ? 'disabled' : ''}>Draft a soldier (${K.draftCost(S) ? 'unrest +1' : 'a volunteer, no unrest'})</button></p></section>
+  <section><h2>You</h2><div class="card"><b><span>${esc(you.name)}</span><span>${hpText(you)}</span></b>${hpBar(you)}<small>${you.race} ${you.cls}, armor class ${you.ac}.${you.scores ? `<br>${scoreLine(you)}.` : ''}<br>Covers when you sleep here: ${skillText(S)}.</small></div>
   <details ${G.fresh ? 'open' : ''}><summary>Spells to memorize${G.fresh ? '' : ' at the next rest'}</summary><div class="cards">${['you', 'odile', 'wen'].map(i => prepBox(S.chars[i])).join('')}</div>
   <p><small>${Object.values(K.SPELLS).map(s => `<b>${s.name}.</b> ${s.text}`).join('<br>')}</small></p></details></section></div>
   ${curer && hurt.length ? `<div class="row"><span>${esc(first(curer))} has ${curer.spells.filter(s => s === 'cure').length} Cure Light Wounds ready:</span>${hurt.map(c => `<button data-cure="${c.id}">Heal ${esc(first(c))}</button>`).join('')}</div>` : ''}
   <div class="choice"><button class="go" id="down" ${youUp ? '' : 'disabled'}><b>Go down</b>${room.name}${going.length < 3 ? `, with ${going.length} companion${going.length === 1 ? '' : 's'}` : ''}</button>
   <button id="wait"><b>Rest another day</b>Everyone stays home. Supplies ${signed(K.forecast(S, 'keep').supplies)}, heal ${K.forecast(S, 'keep').heal}.</button></div>`;
   on('[data-who]', d => { K.setParty(S, going.includes(d.who) ? going.filter(i => i !== d.who) : [...going, d.who]); render(); app.querySelector(`[data-who="${d.who}"]`)?.focus(); });
-  on('[data-cure]', d => { const n = K.fieldCure(S, curer.id, d.cure); G.notes = n == null ? [] : [`${curer.name} heals ${S.chars[d.cure].name} for ${n}.`]; render(); });
+  on('[data-cure]', d => { const n = K.fieldCure(S, curer.id, d.cure); G.notes = n == null ? [] : [n ? `${curer.name} heals ${S.chars[d.cure].name} for ${n}.` : `${curer.name}'s spell fails.`]; render(); });
   app.querySelectorAll('[data-prep]').forEach(e => e.onchange = () => { const c = S.chars[e.dataset.prep]; c.prep[+e.dataset.i] = e.value; if (G.fresh) c.spells = c.prep.slice(); save(); });
   app.querySelector('#hire').onclick = () => { const id = K.hire(S); if (id && S.party.length < 4) K.setParty(S, [...going, id]); G.notes = S.mutiny ? ['The garrison mutinies. Every post is abandoned.'] : []; render(); };
   app.querySelector('#down').onclick = () => { G.notes = []; G.fresh = false; enter(K.nextRoom(S)); };
@@ -131,14 +200,14 @@ function choiceScreen() {
   <div class="choice"><button id="on" class="go" ${youUp ? '' : 'disabled'}><b>Press on</b>${R.name}: ${S.rooms[i].count + (S.rooms[i].regroup || []).length + (S.wards <= 0 ? 2 : S.wards <= 2 ? 1 : 0)} waiting</button>
   <button id="home"><b>Rest in the keep</b>${cost(home)}${S.rooms.some(r => r.cleared) ? ' One cleared room may refill (1 in 4).' : ''}</button>
   <button id="camp" ${youUp ? '' : 'disabled'}><b>Camp down here</b>${cost(camp)} Cleared rooms stay clear, but the camp may be attacked (1 in 4).</button></div>`;
-  on('[data-cure]', d => { const by = curers[0], n = K.fieldCure(S, by.id, d.cure); G.notes = n == null ? [] : [`${by.name} heals ${S.chars[d.cure].name} for ${n}.`]; render(); });
+  on('[data-cure]', d => { const by = curers[0], n = K.fieldCure(S, by.id, d.cure); G.notes = n == null ? [] : [n ? `${by.name} heals ${S.chars[d.cure].name} for ${n}.` : `${by.name}'s spell fails.`]; render(); });
   app.querySelector('#on').onclick = () => { choose('pressed on to ' + R.name.toLowerCase()); S.stats.pressed++; G.notes = []; enter(i); };
   app.querySelector('#home').onclick = () => { choose('rested in the keep'); G.notes = K.rest(S, 'keep').notes; render(); scrollTo(0, 0); };
   app.querySelector('#camp').onclick = () => { choose('camped'); G.notes = []; if (K.nightRoll(S)) { G.camp = true; enter('night'); } else { G.notes = K.rest(S, 'camp').notes; render(); } };
 }
 function endScreen() {
   const S = G.S, won = S.over === 'won', dead = Object.values(S.chars).filter(c => c.dead);
-  const report = [`The Last Keep: ${won ? 'ward-stone mended' : 'expedition lost'} on day ${S.day}`, `${S.chars.you.cls}, ${K.POSTS[S.skill].skill}. Supplies ${S.supplies}, wards ${S.wards}, unrest ${S.unrest}${S.mutiny ? ', mutiny' : ''}`,
+  const report = [`The Last Keep: ${won ? 'ward-stone mended' : 'expedition lost'} on day ${S.day}`, `${S.chars.you.race} ${S.chars.you.cls}, ${skillText(S)}. ${scoreLine(S.chars.you) ? `${scoreLine(S.chars.you)} (${G.method === 'order' ? '3d6 in order' : '4d6'}, roll ${G.rolls}). ` : 'Ready-made. '}Supplies ${S.supplies}, wards ${S.wards}, unrest ${S.unrest}${S.mutiny ? ', mutiny' : ''}`,
     `Rounds fought ${S.stats.rounds}, retreats ${S.stats.retreats}, XP ${S.xp}`, `Dead: ${dead.map(c => c.name).join(', ') || 'none'}`, ...G.choices.map(c => `Day ${c.day}, ${c.hp}% health: ${c.act}`)];
   app.innerHTML = `${scene(S)}<h1 style="margin-top:12px">${won ? 'The ward-stone holds' : 'The keep waits for no one'}</h1>
   <p>${won ? `Day ${S.day}. Light runs through the walls again, for now. Behind the stone is a door, and a ledger of names.` : S.chars.you.dead && !dead.every(c => S.party.includes(c.id)) || dead.length < S.party.length ? 'You died in the cellars. The others carry on without you.' : `Day ${S.day}. Nobody came back up the stairs.`}</p>${meters(S)}
@@ -276,7 +345,9 @@ addEventListener('keydown', e => {
   if (!G?.S.fight || playing || G.S.fight.result || /INPUT|SELECT/.test(e.target.tagName)) return;
   const m = K.members(G.S)[+e.key - 1]; if (m) { G.sel = m.id; G.mode = null; render(); } else if (e.key === 'Escape' && G.mode) { G.mode = null; render(); }
 });
-const boot = d => { let s = d && d.S ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem(KEY)); } catch {} G = s && s.S && s.S.v === 1 ? s : null; render(); };
-window.claude?.hot?.snapshot(() => G || {});
+const boot = d => { let s = d && d.S ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem(KEY)); } catch {} G = s && s.S && s.S.v === 1 ? s : null;
+  if (!G) { draft = d?.draft || null; if (!draft) try { draft = JSON.parse(localStorage.getItem(KEY + '-draft')); } catch {} }
+  render(); };
+window.claude?.hot?.snapshot(() => G || { draft });
 if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data);
 }

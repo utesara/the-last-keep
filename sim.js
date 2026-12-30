@@ -27,7 +27,13 @@ function fight(S, room) {
   const r = S.fight.result; K.endFight(S); return r;
 }
 function run(seed, p) {
-  const S = K.newGame({ seed: seed * 7919, cls: p.cls, skill: p.skill });
+  let hero;
+  if (p.rolled) {   // roll until this race and class are legal, as a player would
+    const D = { seed: seed * 104729 | 0 }; let got;
+    const races = Object.keys(K.RACES).filter(r => K.RACES[r].classes.includes(p.cls)), race = races[seed % races.length];
+    do { const r = K.rollScores(D); got = K.arrange(race, p.cls, r.sets.map(s => s.total)); if (got) hero = K.buildHero({ name: 'You', race, cls: p.cls, base: K.asScores(got), pct: r.pct }); } while (!got);
+  }
+  const S = K.newGame({ seed: seed * 7919, cls: p.cls, skill: p.skill, hero });
   const frac = () => { const m = K.members(S); return m.reduce((a, c) => a + Math.max(0, c.hp), 0) / m.reduce((a, c) => a + c.maxhp, 0); };
   // press 0 rests only when driven out or the player is down; anything higher also rests when someone is down.
   let fled = false;
@@ -43,7 +49,7 @@ function run(seed, p) {
 }
 module.exports = { run, orders, fight };
 if (require.main === module) {
-  // node sim.js [runs per row] [press|teams|classes|all] [first seed]
+  // node sim.js [runs per row] [press|teams|classes|rolled|all] [first seed]
   const N = +process.argv[2] || 100, what = process.argv[3] || 'all', from = +process.argv[4] || 1;
   const names = Object.keys(K.PEOPLE), teams = [];
   for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) for (let c = b + 1; c < 5; c++) teams.push([names[a], names[b], names[c]]);
@@ -56,5 +62,6 @@ if (require.main === module) {
   };
   if (/press|all/.test(what)) { console.log('Rests when party health falls below (all teams)'); for (const x of [0, .2, .4, .6, .8, .95]) row(String(x), teams, { press: x }); }
   if (/teams|all/.test(what)) { console.log('Companions'); for (const t of teams) row(t.join('+'), [t], {}); }
+  if (/rolled|all/.test(what)) { console.log('Player class, rolled characters (all teams)'); for (const c of ['fighter', 'cleric', 'thief', 'mage']) row(c, teams, { cls: c, rolled: true }); }
   if (/classes|all/.test(what)) { console.log('Player class (all teams)'); for (const c of ['fighter', 'cleric', 'thief', 'mage']) row(c, teams, { cls: c }); }
 }

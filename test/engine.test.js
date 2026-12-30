@@ -81,6 +81,42 @@ test('a room refills when the party retreats, and pays no XP', () => {
   const S = setup(5); S.fight.foes.slice(0, 4).forEach(f => { f.dead = true; });
   K.retreat(S); assert.equal(S.rooms[0].count, 6); assert.equal(S.rooms[0].cleared, false); assert.equal(S.xp, 0);
 });
+const all = n => K.asScores(Array(6).fill(n));
+test('4d6 drop the lowest averages 12.24, and 3d6 averages 10.5', () => {
+  const S = { seed: 1 }, mean = m => { let t = 0; for (let i = 0; i < 6000; i++) for (const s of K.rollScores(S, m).sets) { assert.ok(s.total >= 3 && s.total <= 18); t += s.total; } return t / 36000; };
+  assert.ok(Math.abs(mean('arrange') - 12.24) < 0.07); assert.ok(Math.abs(mean('order') - 10.5) < 0.07);
+});
+test('ability tables', () => {
+  assert.deepEqual([3, 7, 15, 16, 17, 18].map(s => K.strMods(s)), [[-3, -1], [-1, 0], [0, 0], [0, 1], [1, 1], [1, 2]]);
+  assert.deepEqual([50, 75, 90, 99, 100].map(p => K.strMods(18, p)), [[1, 3], [2, 3], [2, 4], [2, 5], [3, 6]]);
+  assert.deepEqual([3, 6, 14, 15, 18, 19].map(K.dexArmor), [4, 1, 0, -1, -4, -4]);
+  assert.deepEqual([3, 5, 15, 16, 18, 19].map(K.dexMissile), [-3, -1, 0, 1, 2, 3]);
+  assert.deepEqual([[3, 1], [14, 1], [16, 0], [18, 0], [18, 1]].map(a => K.conHp(...a)), [-2, 0, 2, 2, 4]);
+});
+test('race and class limits', () => {
+  assert.equal(K.problems('dwarf', 'mage', all(15)).length, 1);
+  assert.equal(K.problems('halfling', 'thief', { ...all(12), con: 9 }).length, 1);
+  assert.equal(K.problems('human', 'fighter', { ...all(12), str: 8 }).length, 1);
+  assert.equal(K.problems('elf', 'thief', { ...all(12), dex: 8 }).length, 0);   // 8 + 1 meets the thief's 9
+  assert.equal(K.arrange('human', 'mage', [8, 8, 8, 8, 8, 8]), null);
+  assert.deepEqual(K.arrange('dwarf', 'fighter', [3, 18, 11, 9, 9, 9]).slice().sort(), [11, 18, 3, 9, 9, 9].sort());
+});
+test('scores shape the hero', () => {
+  const h = (race, cls, b, pct = 80) => K.buildHero({ name: 'x', race, cls, base: { ...all(10), ...b }, pct });
+  const f = h('dwarf', 'fighter', { str: 18, con: 17 }); assert.deepEqual([f.hit, f.dmg, f.maxhp, f.scores.cha], [2, 4, 14, 9]);
+  assert.equal(h('human', 'thief', { str: 18 }).pct, 0); assert.equal(h('human', 'mage', { con: 3 }).maxhp, 2);
+  assert.deepEqual([12, 13, 14].map(wis => h('human', 'cleric', { wis }).prep.length), [1, 2, 3]); assert.equal(h('human', 'cleric', { wis: 9 }).fail, 20);
+  assert.equal(h('human', 'mage', { dex: 15 }).prep.length, 2); assert.equal(h('human', 'mage', { dex: 14 }).prep.length, 1); assert.equal(h('elf', 'mage', { dex: 17 }).prep.length, 1);
+  const S = K.newGame({ hero: h('elf', 'fighter', { int: 14, cha: 13 }), skills: ['forge', 'order'] }); K.startFight(S, 1);
+  assert.equal(K.needed(S, S.chars.you, S.fight.foes[0]), 11);           // THAC0 20, AC 8, elf with a sword
+  K.endFight(S); S.out = ['brannoc', 'corin']; const p = K.posts(S); assert.ok(p.forge.manned && p.order.manned);
+  const u = S.unrest; K.hire(S); assert.equal(S.unrest, u); K.hire(S); assert.equal(S.unrest, u + 1);
+});
+test('ghouls cannot paralyze an elf', () => {
+  for (const [race, want] of [['elf', 0], ['human', 1]]) { let n = 0;
+    for (let i = 0; i < 200; i++) { const S = K.newGame({ seed: i * 13, hero: K.buildHero({ name: 'x', race, cls: 'fighter', base: all(12), pct: 1 }) }); K.startFight(S, 2); const y = S.chars.you, ev = []; y.hp = 90; K.strike(S, S.fight.foes[0], y, ev, { atk: [1, 3, 0] }); if (y.fx.para) n++; }
+    assert.equal(n > 0 ? 1 : 0, want); }
+});
 test('the same seed and orders replay exactly, through JSON', () => {
   const a = setup(42); let b = JSON.parse(JSON.stringify(a));
   while (!a.fight.result) { const o = orders(a); K.resolveRound(a, o); K.resolveRound(b, o); b = JSON.parse(JSON.stringify(b)); }
