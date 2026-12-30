@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert');
 const K = require('../engine.js'), { run, orders } = require('../sim.js');
-const setup = (seed = 1, room = 0, party = ['corin', 'odile', 'wen']) => { const S = K.newGame({ seed }); K.setParty(S, party); K.startFight(S, room); return S; };
+const setup = (seed = 1, room = 1, party = ['corin', 'odile', 'wen']) => { const S = K.newGame({ seed }); K.setParty(S, party); K.startFight(S, room); return S; };
 const share = (n, f) => { let h = 0; for (let i = 0; i < n; i++) if (f(i)) h++; return h / n; };
 
 test('THAC0 minus armor class gives the number needed', () => {
@@ -18,10 +18,10 @@ test('observed hit rate matches the preview', () => {
 });
 test('fighters draw blunt weapons on skeletons', () => {
   const S = setup(); assert.equal(K.preview(S, S.chars.corin, S.fight.foes[0]).weapon, 'mace');
-  const Z = setup(1, 1); assert.equal(K.preview(Z, Z.chars.corin, Z.fight.foes[0]).weapon, 'long sword');
+  const Z = setup(1, 2); assert.equal(K.preview(Z, Z.chars.corin, Z.fight.foes[0]).weapon, 'long sword');
 });
 test('a 1st-level cleric turns skeletons on 10+, zombies on 13+, ghouls on 16+', () => {
-  for (const [room, p] of [[0, .55], [1, .4], [2, .25]]) {
+  for (const [room, p] of [[1, .55], [2, .4], [3, .25]]) {
     const r = share(4000, i => { const S = setup(i * 977 + 5, room), ev = []; K.turnUndead(S, S.chars.odile, ev); return S.fight.fled > 0; });
     assert.ok(Math.abs(r - p) < 0.03, `${room}: ${r}`);
   }
@@ -29,7 +29,7 @@ test('a 1st-level cleric turns skeletons on 10+, zombies on 13+, ghouls on 16+',
 test('half of the turned dead regroup in the next room', () => {
   const S = setup(3); for (const f of S.fight.foes) { f.dead = true; f.fled = true; } S.fight.fled = 6;
   K.resolveRound(S, {}); K.endFight(S);
-  assert.deepEqual(S.rooms[1].regroup, Array(3).fill('skeleton'));
+  assert.deepEqual(S.rooms[2].regroup, Array(3).fill('skeleton'));
 });
 test('damage before a spell goes off loses the spell', () => {
   let lost = 0, seen = 0;
@@ -79,7 +79,7 @@ test('fighting without a forge leaves weapons dull', () => {
 });
 test('a room refills when the party retreats, and pays no XP', () => {
   const S = setup(5); S.fight.foes.slice(0, 4).forEach(f => { f.dead = true; });
-  K.retreat(S); assert.equal(S.rooms[0].count, 6); assert.equal(S.rooms[0].cleared, false); assert.equal(S.xp, 0);
+  K.retreat(S); assert.equal(S.rooms[1].count, 6); assert.equal(S.rooms[1].cleared, false); assert.equal(S.xp, 0);
 });
 const all = n => K.asScores(Array(6).fill(n));
 test('4d6 drop the lowest averages 12.24, and 3d6 averages 10.5', () => {
@@ -107,15 +107,41 @@ test('scores shape the hero', () => {
   assert.equal(h('human', 'thief', { str: 18 }).pct, 0); assert.equal(h('human', 'mage', { con: 3 }).maxhp, 2);
   assert.deepEqual([12, 13, 14].map(wis => h('human', 'cleric', { wis }).prep.length), [1, 2, 3]); assert.equal(h('human', 'cleric', { wis: 9 }).fail, 20);
   assert.equal(h('human', 'mage', { dex: 15 }).prep.length, 2); assert.equal(h('human', 'mage', { dex: 14 }).prep.length, 1); assert.equal(h('elf', 'mage', { dex: 17 }).prep.length, 1);
-  const S = K.newGame({ hero: h('elf', 'fighter', { int: 14, cha: 13 }), skills: ['forge', 'order'] }); K.startFight(S, 1);
+  const S = K.newGame({ hero: h('elf', 'fighter', { int: 14, cha: 13 }), skills: ['forge', 'order'] }); K.startFight(S, 2);
   assert.equal(K.needed(S, S.chars.you, S.fight.foes[0]), 11);           // THAC0 20, AC 8, elf with a sword
   K.endFight(S); S.out = ['brannoc', 'corin']; const p = K.posts(S); assert.ok(p.forge.manned && p.order.manned);
   const u = S.unrest; K.hire(S); assert.equal(S.unrest, u); K.hire(S); assert.equal(S.unrest, u + 1);
 });
 test('ghouls cannot paralyze an elf', () => {
   for (const [race, want] of [['elf', 0], ['human', 1]]) { let n = 0;
-    for (let i = 0; i < 200; i++) { const S = K.newGame({ seed: i * 13, hero: K.buildHero({ name: 'x', race, cls: 'fighter', base: all(12), pct: 1 }) }); K.startFight(S, 2); const y = S.chars.you, ev = []; y.hp = 90; K.strike(S, S.fight.foes[0], y, ev, { atk: [1, 3, 0] }); if (y.fx.para) n++; }
+    for (let i = 0; i < 200; i++) { const S = K.newGame({ seed: i * 13, hero: K.buildHero({ name: 'x', race, cls: 'fighter', base: all(12), pct: 1 }) }); K.startFight(S, 3); const y = S.chars.you, ev = []; y.hp = 90; K.strike(S, S.fight.foes[0], y, ev, { atk: [1, 3, 0] }); if (y.fx.para) n++; }
     assert.equal(n > 0 ? 1 : 0, want); }
+});
+const win = S => { const ev = []; S.fight.foes.forEach(f => { f.dead = true; }); return K.resolveRound(S, {}); };
+test('survivors share XP; those at home and the dead get none', () => {
+  const S = setup(1, 0); S.chars.wen.dead = true; win(S);
+  assert.equal(S.chars.you.xp, Math.floor((3 * 35 + 3000) / 3)); assert.equal(S.chars.wen.xp, 0); assert.equal(S.chars.pell.xp, 0);
+  assert.equal(S.supplies, K.START.supplies + 4);
+});
+test('a prime score of 16 earns 10% more', () => {
+  const S = setup(1, 0); S.chars.you.scores = { str: 16 }; win(S); assert.equal(S.chars.you.xp, Math.floor(776 * 1.1));
+});
+test('levels are gained at the next rest, each class in its own way', () => {
+  const S = K.newGame({ seed: 8 }), c = S.chars, xp = { corin: 2000, odile: 1500, pell: 1249, wen: 2500 }; for (const k in xp) c[k].xp = xp[k];
+  assert.ok(K.ready(c.corin) && !K.ready(c.pell)); assert.equal(c.corin.level, 1);
+  const r = K.rest(S, 'keep'); assert.deepEqual(r.levels.map(l => l.id), ['corin', 'odile', 'wen']);
+  assert.equal(c.corin.thac0, 19); assert.ok(c.corin.maxhp >= 13 && c.corin.maxhp <= 22); assert.equal(c.corin.hp, c.corin.maxhp);
+  assert.equal(c.odile.spells.length, 4); assert.deepEqual(c.wen.prep, ['missile', 'missile', 'burning']); assert.equal(c.pell.level, 1);
+  assert.equal(K.rest(S, 'keep').levels.length, 0);
+});
+test('a 2nd-level cleric turns skeletons on 7+, and centipedes never', () => {
+  const r = share(4000, i => { const S = setup(i * 977 + 5), ev = []; S.chars.odile.level = 2; K.turnUndead(S, S.chars.odile, ev); return S.fight.fled > 0; }); assert.ok(Math.abs(r - .7) < .03, String(r));
+  const S = setup(1, 0); K.turnUndead(S, S.chars.odile, []); assert.equal(S.fight.fled, 0); assert.equal(S.fight.turned.length, 0);
+});
+test('an old three-room save still plays', () => {
+  const S = setup(3); S.rooms.shift(); S.fight.room = 0; S.xp = 400; delete S.fight.award; delete S.fight.stabbed; S.fight.foes.forEach(f => { delete f.undead; }); for (const c of Object.values(S.chars)) { delete c.level; delete c.xp; delete c.conMod; delete c.bonus; }
+  K.migrate(S); assert.equal(S.rooms.length, 4); assert.equal(S.chars.you.xp, 100); assert.equal(S.chars.wen.bonus, true);
+  let n = 0; while (!S.fight.result && n++ < 200) K.resolveRound(S, orders(S)); assert.ok(S.fight.result);
 });
 test('the same seed and orders replay exactly, through JSON', () => {
   const a = setup(42); let b = JSON.parse(JSON.stringify(a));
@@ -123,7 +149,7 @@ test('the same seed and orders replay exactly, through JSON', () => {
   assert.deepEqual(b, JSON.parse(JSON.stringify(a)));
 });
 test('no two units share a square, and every run ends', () => {
-  for (let i = 1; i <= 150; i++) { const S = setup(i * 101, i % 3); let n = 0;
+  for (let i = 1; i <= 150; i++) { const S = setup(i * 101, i % 4); let n = 0;
     while (!S.fight.result && n++ < 200) { K.resolveRound(S, orders(S)); const p = K.units(S).map(u => u.x + ',' + u.y); assert.equal(new Set(p).size, p.length); }
     assert.ok(S.fight.result); }
   for (let i = 1; i <= 60; i++) assert.ok(run(i, { cls: ['fighter', 'cleric', 'thief', 'mage'][i % 4], skill: 'order', press: .6, team: ['corin', 'odile', 'pell'] }).over);

@@ -27,9 +27,10 @@ const SPELLS = {
   shield:  { name: 'Shield', cls: 'mage', ct: 1, target: 'none', text: 'The caster has armor class 4 for 5 rounds.' },
 };
 const MONSTERS = {
-  skeleton: { name: 'Skeleton', thac0: 19, ac: 7, hd: 1, mv: 12, xp: 65, turn: 10, speed: 3, atk: [[1, 6, 0]], saveSpell: 17, halfEdged: true },
-  zombie:   { name: 'Zombie',   thac0: 19, ac: 8, hd: 2, mv: 6,  xp: 65, turn: 13, speed: 90, atk: [[1, 8, 0]], saveSpell: 17 },
-  ghoul:    { name: 'Ghoul',    thac0: 19, ac: 6, hd: 2, mv: 9,  xp: 175, turn: 16, speed: 3, atk: [[1, 3, 0], [1, 3, 0], [1, 6, 0]], saveSpell: 17, paralyze: true },
+  centipede: { name: 'Giant centipede', thac0: 20, ac: 9, hd: 0.25, hp: 2, mv: 15, xp: 35, speed: 3, atk: [[0, 0, 0]], saveSpell: 17, paralyze: true, saveBonus: 4 },
+  skeleton: { name: 'Skeleton', undead: true, thac0: 19, ac: 7, hd: 1, mv: 12, xp: 65, turn: 10, speed: 3, atk: [[1, 6, 0]], saveSpell: 17, halfEdged: true },
+  zombie:   { name: 'Zombie',   undead: true, thac0: 19, ac: 8, hd: 2, mv: 6,  xp: 65, turn: 13, speed: 90, atk: [[1, 8, 0]], saveSpell: 17 },
+  ghoul:    { name: 'Ghoul',    undead: true, thac0: 19, ac: 6, hd: 2, mv: 9,  xp: 175, turn: 16, speed: 3, atk: [[1, 3, 0], [1, 3, 0], [1, 6, 0]], saveSpell: 17, paralyze: true },
 };
 // Save vs paralyzation at level 1-2.
 const SAVE_PARA = { fighter: 14, cleric: 10, thief: 13, mage: 14 };
@@ -53,20 +54,24 @@ const POSTS = {
   wards:     { name: 'Wards', skill: 'Spellcraft', manned: 'Wards fall 1 every second day', empty: 'Wards fall 1 every day' },
   order:     { name: 'Order', skill: 'Etiquette', manned: 'Unrest holds steady', empty: 'Unrest rises 1 a day' },
 };
+// The design spreads about 10,000 XP over eight rooms. The goals here carry the same total over four.
 const ROOMS = [
-  { name: 'The ossuary', kind: 'skeleton', count: 6, goalXp: 0,
+  { name: 'The cistern', kind: 'centipede', count: 3, goalXp: 3000, supplies: 4,
+    intro: 'Past the sealed gate, giant centipedes nest around the well. The bite does no damage, but the poison paralyzes. Clear them and the keep has clean water again.',
+    map: ['...........', '...........', '....##.....', '....##..#..', '...........', '......##...', '......##...', '...........'] },
+  { name: 'The ossuary', kind: 'skeleton', count: 6, goalXp: 2400,
     intro: 'Six skeletons climb out of the bone racks. Blunt weapons break them; blades do half damage.',
     map: ['...........', '...#...#...', '...#.......', '...........', '...........', '...#.......', '...#...#...', '...........'] },
-  { name: 'The collapsed hall', kind: 'zombie', count: 4, goalXp: 1500,
+  { name: 'The collapsed hall', kind: 'zombie', count: 4, goalXp: 2600,
     intro: 'Four of the garrison\'s missing patrol stand up in the rubble. They are slow, and always strike last.',
     map: ['....##.....', '....#......', '...........', '......#....', '......##...', '...........', '....#......', '....##.....'] },
-  { name: 'The first ward-stone', kind: 'ghoul', count: 2, goalXp: 2000,
+  { name: 'The first ward-stone', kind: 'ghoul', count: 2, goalXp: 1000,
     intro: 'Two ghouls crouch over a soldier who is still breathing, and cannot move. Their touch paralyzes.',
     map: ['...........', '...#....#..', '...........', '.......#...', '...........', '...........', '...#....#..', '...........'] },
 ];
-const NIGHT = { name: 'Night attack', kind: 'skeleton', count: 3, goalXp: 0, intro: 'Something finds the camp before dawn. No one has rested yet.',
-  map: ROOMS[1].map };
-// The full design starts at 20 / 10 / 2 for eight rooms. These are scaled for three.
+const NIGHT = { name: 'Night attack', kind: 'skeleton', count: 3, intro: 'Something finds the camp before dawn. No one has rested yet.',
+  map: ROOMS[2].map };
+// The full design starts at 20 / 10 / 2 for eight rooms. These are scaled for four.
 const START = { supplies: 10, wards: 6, unrest: 4 };
 // Numbers the simulator is allowed to vary.
 const TUNE = { refill: 4, regroup: 0.5, dull: 1, ward: 3, rise: 1 };
@@ -80,6 +85,24 @@ function rnd(S) {
 }
 const die = (S, d) => 1 + Math.floor(rnd(S) * d);
 const dice = (S, n, d, b = 0) => { let t = b; while (n--) t += die(S, d); return t; };
+
+// ---------- levels ----------
+const MAX_LEVEL = 2;
+const NEXT_XP = { fighter: 2000, cleric: 1500, thief: 1250, mage: 2500 };
+const PRIME = { fighter: 'str', cleric: 'wis', thief: 'dex', mage: 'int' };
+const primeBonus = c => c.scores && c.scores[PRIME[c.cls]] >= 16 ? 1.1 : 1;      // 16 or more in the prime score: +10% XP
+const ready = c => !c.dead && c.level < MAX_LEVEL && c.xp >= NEXT_XP[c.cls];
+// 2e's individual awards. They are paid only if the fight is won.
+const award = (S, u, n) => { if (u.side === 'party') S.fight.award[u.id] = (S.fight.award[u.id] || 0) + n; };
+function levelUp(S, c) {
+  c.level++;
+  const roll = die(S, CLASSES[c.cls].die), gain = Math.max(1, roll + c.conMod), out = [];
+  c.maxhp += gain; c.hp += gain;
+  if (c.cls === 'fighter') { c.thac0--; out.push(`THAC0 ${c.thac0}`); }
+  if (c.cls === 'cleric') { c.prep.push('cure'); out.push('one more spell a day', 'turns undead 3 points more easily'); }
+  if (c.cls === 'mage') { c.prep.splice(c.bonus ? c.prep.length - 1 : c.prep.length, 0, 'missile'); out.push('one more spell a day', 'stronger Burning Hands, longer Shield'); }
+  return { id: c.id, name: c.name, cls: c.cls, level: c.level, die: CLASSES[c.cls].die, roll, mod: c.conMod, gain, extra: out };
+}
 
 // ---------- character creation ----------
 const ABIL = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
@@ -138,6 +161,7 @@ function buildHero({ name, race, cls, base, pct }) {
   if (cls === 'cleric') { h.prep = P.prep.slice(0, s.wis >= 14 ? 3 : s.wis === 13 ? 2 : 1); h.fail = Math.max(0, (13 - s.wis) * 5); }
   // The specialist (transmuter) needs Dexterity 15 and is open to humans and half-elves.
   if (cls === 'mage') h.prep = s.dex >= 15 && ['human', 'halfelf'].includes(race) ? ['missile', 'burning'] : ['missile'];
+  h.bonus = cls === 'mage' && h.prep.length === 2;
   h.skillCount = s.int >= 14 ? 2 : 1;
   h.leader = s.cha >= 13;
   return h;
@@ -145,9 +169,11 @@ function buildHero({ name, race, cls, base, pct }) {
 
 // ---------- setup ----------
 function person(id, def) {
-  return Object.assign({ id, side: 'party', hp: def.maxhp, thac0: 20, rhit: 0, post: null, race: 'Human', mv: 12,
+  const c = Object.assign({ id, level: 1, xp: 0, bonus: def.cls === 'mage' && def.prep.length === 2, side: 'party', hp: def.maxhp, thac0: 20, rhit: 0, post: null, race: 'Human', mv: 12,
     maxammo: def.ammo || 0, ammo: 0, prep: [], dead: false, bound: false, notched: false, fx: {}, x: 0, y: 0 },
     JSON.parse(JSON.stringify(def)), { spells: (def.prep || []).slice() });
+  c.conMod = c.maxhp - CLASSES[c.cls].die;
+  return c;
 }
 function newGame(o = {}) {
   const cls = o.hero ? o.hero.cls : o.cls || 'fighter';
@@ -219,7 +245,7 @@ function needed(S, a, t, ranged) {
   if (a.side === 'party') bonus += knack(a, ranged ? a.ranged : bestWeapon(a, t));
   if (a.fx.bless) bonus++;
   if (a.notched && !ranged) bonus--;
-  if (a.side === 'foe' && t.fx.prot) bonus -= 2;
+  if (a.undead && t.fx.prot) bonus -= 2;
   if (!ranged && flanked(S, a, t)) bonus += a.cls === 'thief' ? 4 : 2;
   return Math.max(2, Math.min(20, a.thac0 - acOf(t) - bonus));
 }
@@ -230,7 +256,7 @@ function preview(S, a, t, ranged) {
 }
 function hurt(S, t, n, ev) {
   t.hp -= n; S.fight.hurt[t.id] = true; t.bound = false;
-  if (t.side === 'foe' ? t.hp <= 0 : t.hp <= -10) { t.dead = true; ev.push({ t: 'die', id: t.id, text: `${t.name} ${t.side === 'foe' ? 'is destroyed' : 'is dead'}.` }); }
+  if (t.side === 'foe' ? t.hp <= 0 : t.hp <= -10) { t.dead = true; ev.push({ t: 'die', id: t.id, text: `${t.name} ${t.side === 'foe' ? t.undead ? 'is destroyed' : 'is dead' : 'is dead'}.` }); }
   else if (t.hp <= 0 && t.hp + n > 0) ev.push({ t: 'down', id: t.id, hp: t.hp, text: `${t.name} falls, bleeding.` });
 }
 function strike(S, a, t, ev, o = {}) {
@@ -251,12 +277,14 @@ function strike(S, a, t, ev, o = {}) {
   }
   const roll = auto ? 'helpless target' : `needs ${need}, rolled ${r}`;
   ev.push({ t: 'attack', id: a.id, to: t.id, hit, ranged, dmg: hit ? dmg : 0, hp: hit ? t.hp - dmg : t.hp,
-    text: `${o.free ? 'Free swing: ' : ''}${a.name} ${hit ? (thief ? 'backstabs' : 'hits') : 'misses'} ${t.name}${wname}${hit ? ` for ${dmg}` : ''}`, roll: `THAC0 ${a.thac0}, armor class ${acOf(t)}, ${roll}` });
+    text: `${o.free ? 'Free swing: ' : ''}${a.name} ${hit ? (thief ? 'backstabs' : 'hits') : 'misses'} ${t.name}${wname}${hit && dmg ? ` for ${dmg}` : ''}`, roll: `THAC0 ${a.thac0}, armor class ${acOf(t)}, ${roll}` });
   if (a.side === 'party' && !ranged && r === 1) ev.push({ t: 'note', text: `${a.name}'s weapon is notched: -1 to hit until the forge mends it.` });
   if (!hit) return;
-  hurt(S, t, dmg, ev);
-  if (a.paralyze && t.race !== 'Elf' && up(t) && !t.fx.para) {
-    const s = die(S, 20), n = SAVE_PARA[t.cls];
+  if (dmg) hurt(S, t, dmg, ev);
+  if (t.dead && a.cls === 'fighter') award(S, a, Math.round(10 * a.level * t.hd));
+  if (thief && !S.fight.stabbed[a.id]) { S.fight.stabbed[a.id] = true; award(S, a, 200); }      // once a fight
+  if (a.paralyze && !(a.kind === 'ghoul' && t.race === 'Elf') && up(t) && !t.fx.para) {
+    const s = die(S, 20), n = SAVE_PARA[t.cls] - (a.saveBonus || 0);
     if (s < n) { t.fx.para = dice(S, 1, 6, 2); ev.push({ t: 'para', id: t.id, text: `${t.name} is paralyzed for ${t.fx.para} rounds.`, roll: `save needs ${n}, rolled ${s}` }); }
   }
 }
@@ -319,30 +347,32 @@ function cast(S, u, o, ev) {
   if (sp.target === 'ally') { t = t || u; if (t.dead) return; if (t !== u && !approach(S, u, t, ev)) { ev.push({ t: 'note', text: `${u.name} could not reach ${t.name}. The spell is kept.` }); return; } }
   if (!able(u) || !spend(u, o.spell)) return;
   if (u.fail && die(S, 100) <= u.fail) { ev.push({ t: 'fizzle', id: u.id, text: `${u.name}'s ${sp.name} fails. Low Wisdom: ${u.fail}% chance.` }); return; }
+  award(S, u, u.cls === 'cleric' ? 100 : 50);
   const say = text => ev.push({ t: 'cast', id: u.id, to: t && t.id, spell: o.spell, hp: t && t.hp, text });
   if (o.spell === 'cure') { const n = heal(S, t); say(`${u.name} heals ${t.name} for ${n}.`); }
-  if (o.spell === 'prot') { t.fx.prot = 4; say(`${u.name} protects ${t.name}.`); }
-  if (o.spell === 'shield') { u.fx.shield = 6; say(`${u.name} raises a Shield.`); }
+  if (o.spell === 'prot') { t.fx.prot = 3 * u.level + 1; say(`${u.name} protects ${t.name}.`); }
+  if (o.spell === 'shield') { u.fx.shield = 5 * u.level + 1; say(`${u.name} raises a Shield.`); }
   if (o.spell === 'bless') { const g = members(S).filter(m => up(m) && !engaged(S, m)); g.forEach(m => { m.fx.bless = 7; }); say(`${u.name} blesses ${g.length} of the party.`); }
   if (o.spell === 'missile') { const n = dice(S, 1, 4, 1); say(`${u.name}'s Magic Missile strikes ${t.name} for ${n}.`); ev[ev.length - 1].hp = t.hp - n; hurt(S, t, n, ev); }
   if (o.spell === 'burning') {
     say(`${u.name} fans flame from both hands.`);
     for (const f of S.fight.foes.filter(f => !f.dead && dist(f, u) === 1 && dist(f, t) <= 1)) {
-      let n = dice(S, 1, 3, 2); const s = die(S, 20); if (s >= f.saveSpell) n = Math.floor(n / 2);
+      let n = dice(S, 1, 3, 2 * u.level); const s = die(S, 20); if (s >= f.saveSpell) n = Math.floor(n / 2);
       ev.push({ t: 'burn', id: f.id, hp: f.hp - n, text: `${f.name} burns for ${n}.`, roll: `save needs ${f.saveSpell}, rolled ${s}` }); hurt(S, f, n, ev);
     }
   }
 }
 function turnUndead(S, u, ev) {
-  if (S.fight.turned.includes(u.id)) return;
+  if (S.fight.turned.includes(u.id) || !S.fight.foes.some(f => f.undead && !f.dead)) return;
   S.fight.turned.push(u.id);
-  const r = die(S, 20), live = S.fight.foes.filter(f => !f.dead).sort((a, b) => a.hd - b.hd || dist(a, u) - dist(b, u));
+  const r = die(S, 20), ease = 3 * (u.level - 1), live = S.fight.foes.filter(f => f.undead && !f.dead).sort((a, b) => a.hd - b.hd || dist(a, u) - dist(b, u));
   if (!live.length) return;
-  if (r < live[0].turn) { ev.push({ t: 'cast', id: u.id, spell: 'turn', text: `${u.name} fails to turn the dead.`, roll: `needs ${live[0].turn}, rolled ${r}` }); return; }
+  const need = live[0].turn - ease;
+  if (r < need) { ev.push({ t: 'cast', id: u.id, spell: 'turn', text: `${u.name} fails to turn the dead.`, roll: `needs ${need}, rolled ${r}` }); return; }
   const gone = live.slice(0, dice(S, 2, 6));
   gone.forEach(f => { f.dead = true; f.fled = true; });
-  S.fight.fled += gone.length;
-  ev.push({ t: 'cast', id: u.id, spell: 'turn', ids: gone.map(f => f.id), text: `${u.name} drives off ${gone.length}.`, roll: `needs ${live[0].turn}, rolled ${r}` });
+  S.fight.fled += gone.length; award(S, u, 100);
+  ev.push({ t: 'cast', id: u.id, spell: 'turn', ids: gone.map(f => f.id), text: `${u.name} drives off ${gone.length}.`, roll: `needs ${need}, rolled ${r}` });
 }
 const nearest = (S, u) => {
   const e = enemies(S, u).filter(up); if (!e.length) return null;
@@ -357,18 +387,20 @@ function defaultOrder(S, u) {
 }
 
 // ---------- fights ----------
+// Failing wards raise more of the dead. Living things do not care.
+const restless = (S, R) => !MONSTERS[R.kind].undead ? 0 : S.wards <= 0 ? 2 : S.wards <= 2 ? 1 : 0;
+const waiting = (S, i) => S.rooms[i].count + (S.rooms[i].regroup || []).length + restless(S, ROOMS[i]);
 function startFight(S, i) {
   const night = i === 'night', R = night ? NIGHT : ROOMS[i];
-  let n = night ? R.count : S.rooms[i].count;
-  if (S.wards <= 0) n += 2; else if (S.wards <= 2) n += 1;
+  const n = (night ? R.count : S.rooms[i].count) + restless(S, R);
   const regroup = night ? [] : (S.rooms[i].regroup || []);
   const foes = [], M = MONSTERS;
-  const add = kind => { const m = M[kind], k = foes.length; const hp = dice(S, m.hd, 8);
+  const add = kind => { const m = M[kind], k = foes.length; const hp = m.hp || dice(S, m.hd, 8);
     foes.push(Object.assign(JSON.parse(JSON.stringify(m)), { id: 'f' + k, kind, side: 'foe', name: `${m.name} ${foes.filter(f => f.kind === kind).length + 1}`, hp, maxhp: hp, dead: false, fx: {}, x: 0, y: 0 })); };
   for (let k = 0; k < n; k++) add(R.kind);
   regroup.forEach(add);
   if (!night) S.rooms[i].regroup = [];
-  S.fight = { start: night ? 0 : S.rooms[i].count, room: i, name: R.name, intro: R.intro, map: R.map, foes, round: 1, hurt: {}, turned: [], fled: 0, result: null };
+  S.fight = { start: night ? 0 : S.rooms[i].count, room: i, name: R.name, intro: R.intro, map: R.map, foes, round: 1, hurt: {}, award: {}, stabbed: {}, turned: [], fled: 0, result: null };
   const right = []; for (const x of [9, 8, 10]) for (const y of [3, 4, 2, 5, 1, 6, 0, 7]) if (R.map[y][x] !== '#') right.push([x, y]);
   foes.forEach((f, k) => { [f.x, f.y] = right[k]; });
   const back = c => c.cls === 'mage' ? 2 : c.cls === 'thief' ? 1 : 0;
@@ -429,15 +461,16 @@ function finish(S, r, ev) {
   if (r === 'lost') { S.over = 'lost'; members(S).forEach(c => { c.dead = true; }); ev.push({ t: 'end', result: r, text: 'No one is left standing.' }); return; }
   let xp = r === 'won' ? slain.reduce((a, f) => a + f.xp, 0) : 0;
   if (r === 'won' && F.room !== 'night') {
-    const rm = S.rooms[F.room]; if (!rm.paid) { xp += ROOMS[F.room].goalXp; rm.paid = true; }
+    const rm = S.rooms[F.room]; if (!rm.paid) { xp += ROOMS[F.room].goalXp; rm.paid = true; if (ROOMS[F.room].supplies) { S.supplies += ROOMS[F.room].supplies; ev.push({ t: 'note', text: `Clean water again. Supplies +${ROOMS[F.room].supplies}.` }); } }
     rm.cleared = true;
     const next = S.rooms[F.room + 1];
     if (F.fled && next && !next.cleared) next.regroup = F.foes.filter(f => f.fled).map(f => f.kind).slice(0, Math.ceil(F.fled * TUNE.regroup));
   }
-  S.xp += xp; F.xp = xp;
+  S.xp += xp; F.xp = xp; F.share = 0;
+  if (r === 'won') { const live = members(S); F.share = Math.floor(xp / live.length); for (const c of live) { const was = ready(c); c.xp += Math.floor((F.share + (F.award[c.id] || 0)) * primeBonus(c)); if (!was && ready(c)) ev.push({ t: 'note', text: `${c.name} has earned level ${c.level + 1}, and gains it at the next rest.` }); } }
   if (S.chars.you.dead) S.over = 'lost';
   else if (S.rooms.every(x => x.cleared)) { S.wards = Math.min(10, S.wards + 3); S.over = 'won'; }
-  ev.push({ t: 'end', result: r, text: r === 'won' ? `The room is yours. ${xp} XP.` : 'The party gets out.' });
+  ev.push({ t: 'end', result: r, text: r === 'won' ? `The room is yours. ${F.share} XP each, plus class awards.` : 'The party gets out.' });
 }
 function retreat(S) {
   const ev = [], F = S.fight; S.stats.retreats++;
@@ -475,7 +508,7 @@ function forecast(S, where) {
   return { posts: p, cures, supplies, wards, unrest, heal: starving ? 0 : where === 'keep' && p.infirmary.manned ? 3 : 1, forge: where === 'keep' && p.forge.manned };
 }
 function rest(S, where) {
-  const f = forecast(S, where), notes = [], before = { supplies: S.supplies, wards: S.wards, unrest: S.unrest };
+  const f = forecast(S, where), notes = [], levels = [], before = { supplies: S.supplies, wards: S.wards, unrest: S.unrest };
   S.stats[where === 'keep' ? 'keepRests' : 'campRests']++;
   S.supplies = Math.max(0, S.supplies + f.supplies); S.wards = Math.max(0, S.wards + f.wards); S.unrest = Math.min(10, S.unrest + f.unrest); S.wardTick++;
   // A cleric who stayed home spends the day's cures on the wounded, worst first.
@@ -490,7 +523,9 @@ function rest(S, where) {
   for (const c of Object.values(S.chars)) {
     if (c.dead) continue;
     if (c.hp <= 0) c.hp = 1; else c.hp = Math.min(c.maxhp, c.hp + f.heal);   // the fallen wake at 1, even when starving
-    c.bound = false; c.spells = c.prep.slice();
+    c.bound = false;
+    if (ready(c)) levels.push(levelUp(S, c));
+    c.spells = c.prep.slice();
     if (f.forge) { c.notched = false; c.ammo = c.maxammo; }
     else if (TUNE.dull && S.fought && S.party.includes(c.id)) c.notched = true;   // a day's fighting dulls every edge
   }
@@ -508,11 +543,19 @@ function rest(S, where) {
   checkMutiny(S, notes);
   S.day++;
   S.journal.push({ day: S.day - 1, where, ...before, to: { supplies: S.supplies, wards: S.wards, unrest: S.unrest }, notes });
-  return { notes, before, f };
+  return { notes, before, f, levels };
 }
 // Camping: roll for a night attack before the rest takes effect.
 const nightRoll = S => die(S, 4) === 1;
 
-const API = { W, H, WEAPONS, SPELLS, MONSTERS, PEOPLE, PLAYER, POSTS, ABIL, RACES, CLASSES, rollScores, asScores, problems, arrange, buildHero, strMods, dexMissile, dexArmor, conHp, draftCost, skillsOf, ROOMS, START, TUNE, newGame, setParty, hire, members, units, up, able, dist, reach, needed, preview, engaged, nearest, defaultOrder, startFight, resolveRound, retreat, endFight, nextRoom, fieldCure, posts, forecast, rest, nightRoll, die, dice, strike, turnUndead, over, find };
+// Bring a run saved before levels and the cistern up to date.
+function migrate(S) {
+  if (S.rooms.length === 3) { S.rooms.unshift({ cleared: true, count: 3, paid: true }); if (S.fight && S.fight.room !== 'night') S.fight.room++; }
+  for (const c of Object.values(S.chars)) if (!c.level) { c.level = 1; c.xp = S.party.includes(c.id) ? Math.floor(S.xp / S.party.length) : 0; c.conMod = c.maxhp - CLASSES[c.cls].die; c.bonus = c.cls === 'mage' && c.prep.length === 2; }
+  if (S.fight) { S.fight.award ||= {}; S.fight.stabbed ||= {}; S.fight.foes.forEach(f => { f.undead = !!MONSTERS[f.kind].undead; }); }
+  return S;
+}
+
+const API = { MAX_LEVEL, NEXT_XP, ready, levelUp, waiting, migrate, W, H, WEAPONS, SPELLS, MONSTERS, PEOPLE, PLAYER, POSTS, ABIL, RACES, CLASSES, rollScores, asScores, problems, arrange, buildHero, strMods, dexMissile, dexArmor, conHp, draftCost, skillsOf, ROOMS, START, TUNE, newGame, setParty, hire, members, units, up, able, dist, reach, needed, preview, engaged, nearest, defaultOrder, startFight, resolveRound, retreat, endFight, nextRoom, fieldCure, posts, forecast, rest, nightRoll, die, dice, strike, turnUndead, over, find };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Keep = API;
 })(typeof self !== 'undefined' ? self : this);

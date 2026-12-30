@@ -6,7 +6,7 @@ function orders(S) {
   for (const u of ms) {
     const near = K.nearest(S, u); if (!near) continue;
     const down = K.members(S).find(m => m.hp <= 0 && !m.bound && !busy.has(m.id));
-    if (u.cls === 'cleric' && F.round === 1 && !F.turned.includes(u.id)) { o[u.id] = { t: 'turn' }; continue; }
+    if (u.cls === 'cleric' && F.round === 1 && foes.some(f => f.undead) && !F.turned.includes(u.id)) { o[u.id] = { t: 'turn' }; continue; }
     if (down && K.dist(u, down) <= 4 && (down.hp < -4 || u.cls === 'cleric') && !K.engaged(S, u)) { busy.add(down.id); o[u.id] = u.spells.includes('cure') ? { t: 'cast', spell: 'cure', target: down.id } : { t: 'bind', target: down.id }; continue; }
     if (u.spells.includes('burning') && !F.hurt[u.id] && foes.some(f => K.dist(f, u) <= 2)) { o[u.id] = { t: 'cast', spell: 'burning', target: near.id }; continue; }
     if (u.spells.includes('missile') && !K.engaged(S, u)) { o[u.id] = { t: 'cast', spell: 'missile', target: foes.slice().sort((a, b) => a.hp - b.hp)[0].id }; continue; }
@@ -36,15 +36,16 @@ function run(seed, p) {
   const S = K.newGame({ seed: seed * 7919, cls: p.cls, skill: p.skill, hero });
   const frac = () => { const m = K.members(S); return m.reduce((a, c) => a + Math.max(0, c.hp), 0) / m.reduce((a, c) => a + c.maxhp, 0); };
   // press 0 rests only when driven out or the player is down; anything higher also rests when someone is down.
-  let fled = false;
+  let fled = false, atStone = null;
   const ok = () => p.press === 0 ? !fled && S.chars.you.hp > 0 : (frac() >= p.press || !S.supplies) && K.members(S).every(c => c.hp > 0);
   const cure = () => { for (const c of K.members(S)) while (c.spells.includes('cure')) { const t = K.members(S).filter(t => t.maxhp - t.hp >= 4 || t.hp <= 0).sort((a, b) => a.hp / a.maxhp - b.hp / b.maxhp)[0]; if (!t || K.fieldCure(S, c.id, t.id) == null) break; } };
   while (!S.over && S.day < 40) {
     if (S.place === 'keep') { let t = p.team.filter(i => !S.chars[i].dead && S.chars[i].hp > 0); for (const id of Object.keys(S.chars)) if (id.startsWith('soldier') && !S.chars[id].dead && t.length < 3) t.push(id);
       while (t.length < 3) { const id = K.hire(S); if (!id) break; t.push(id); } K.setParty(S, t); }
     cure();
-    if (ok()) { if (S.place === 'dungeon') S.stats.pressed++; fled = fight(S, K.nextRoom(S)) === 'fled'; } else { K.rest(S, 'keep'); fled = false; }
+    if (ok()) { if (K.nextRoom(S) === K.ROOMS.length - 1 && atStone == null) { const m = K.members(S); atStone = m.filter(c => c.level > 1).length / m.length; S.youAtStone = S.chars.you.level; } if (S.place === 'dungeon') S.stats.pressed++; fled = fight(S, K.nextRoom(S)) === 'fled'; } else { K.rest(S, 'keep'); fled = false; }
   }
+  S.atStone = atStone;
   return S;
 }
 module.exports = { run, orders, fight };
@@ -53,12 +54,13 @@ if (require.main === module) {
   const N = +process.argv[2] || 100, what = process.argv[3] || 'all', from = +process.argv[4] || 1;
   const names = Object.keys(K.PEOPLE), teams = [];
   for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) for (let c = b + 1; c < 5; c++) teams.push([names[a], names[b], names[c]]);
+  const mean2 = R => { const r = R.filter(s => s.atStone != null); return r.reduce((a, s) => a + s.atStone, 0) / (r.length || 1); };
   const base = { cls: 'fighter', skill: 'order', press: .6 };
   // Spreads the runs evenly over the teams given.
   const row = (label, list, p) => {
     const R = Array.from({ length: N }, (_, i) => run(from + i, { ...base, ...p, team: list[i % list.length] })), w = R.filter(s => s.over === 'won');
     const mean = (l, f) => (l.reduce((a, s) => a + f(s), 0) / (l.length || 1)).toFixed(1);
-    console.log(label.padEnd(22), `win ${(100 * w.length / N).toFixed(0).padStart(3)}%  days to win ${mean(w, s => s.day)}  dead ${mean(R, s => Object.values(s.chars).filter(c => c.dead).length)}  supplies ${mean(R, s => s.supplies)}  wards ${mean(R, s => s.wards)}  unrest ${mean(R, s => s.unrest)}`);
+    console.log(label.padEnd(22), `win ${(100 * w.length / N).toFixed(0).padStart(3)}%  days to win ${mean(w, s => s.day)}  dead ${mean(R, s => Object.values(s.chars).filter(c => c.dead).length)}  supplies ${mean(R, s => s.supplies)}  wards ${mean(R, s => s.wards)}  unrest ${mean(R, s => s.unrest)}  at the ward-stone, level 2: party ${(100 * mean2(R)).toFixed(0)}%, you ${(100 * R.filter(s => s.youAtStone > 1).length / (R.filter(s => s.youAtStone).length || 1)).toFixed(0)}%`);
   };
   if (/press|all/.test(what)) { console.log('Rests when party health falls below (all teams)'); for (const x of [0, .2, .4, .6, .8, .95]) row(String(x), teams, { press: x }); }
   if (/teams|all/.test(what)) { console.log('Companions'); for (const t of teams) row(t.join('+'), [t], {}); }

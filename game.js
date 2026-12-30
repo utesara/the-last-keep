@@ -16,6 +16,7 @@ const INK = '#1b1220';
 const COAT = { you: '#ff7357', brannoc: '#d99a3d', corin: '#5f8fd6', odile: '#f3ead9', pell: '#6fae7a', wen: '#b07be0' };
 function sprite(u) {
   if (u.side === 'foe') {
+    if (u.kind === 'centipede') return `<path d="M-17 10l5-7M-10 15l3-8M-2 14V5M6 11L4 2M11 3L4-2M10-8L3-8M-12 0l-6-2M-5 1l-3-7" stroke="#7a2f1c" stroke-width="2.4" stroke-linecap="round"/><path d="M-15 8Q-4 12 3 4T3-12" stroke="#7a2f1c" stroke-width="11" fill="none" stroke-linecap="round"/><path d="M-15 8Q-4 12 3 4T3-12" stroke="#d9803f" stroke-width="8" stroke-dasharray="5 1.5" fill="none"/><circle cx="3" cy="-13" r="6.5" fill="#d9803f"/><path d="M-2-18l-5-6M8-18l5-6" stroke="#7a2f1c" stroke-width="2"/><path d="M0-14v2M6-14v2" stroke="${INK}" stroke-width="2.2"/>`;
     if (u.kind === 'skeleton') return `<path d="M-8 14h16M0-2v14M-8 2q8 4 16 0M-7 7q7 3 14 0M9 14V-8" stroke="#f3ead9" stroke-width="3" fill="none" stroke-linecap="round"/><circle cy="-10" r="8" fill="#f3ead9"/><path d="M-4-11h3M2-11h3M-3-5h6" stroke="${INK}" stroke-width="2.6"/>`;
     if (u.kind === 'zombie') return `<path d="M-11 16V2q0-6 11-6t11 6v14z" fill="#7d8b62"/><path d="M-11 4L-18 0M11 4l7-6" stroke="#a9b583" stroke-width="5" stroke-linecap="round"/><path d="M0-4v20h11V2q0-6-11-6" fill="#5c6848"/><circle cy="-10" r="8" fill="#a9b583"/><path d="M-4-11h3M2-12h3M-3-6l6 1" stroke="${INK}" stroke-width="2.4"/>`;
     return `<path d="M-13 16Q-15-4 0-6 15-4 13 16L6 9 0 16l-6-7z" fill="#c9a5c4"/><path d="M0-6Q15-4 13 16L6 9 0 16z" fill="#94708f"/><path d="M-12 4l-6 8M12 4l6 8" stroke="#e8cfe4" stroke-width="4" stroke-linecap="round"/><ellipse cy="-9" rx="9" ry="8" fill="#e8cfe4"/><path d="M-5-10l4 1M5-10l-4 1" stroke="#c2203a" stroke-width="3"/><path d="M-4-4l2 2 2-2 2 2 2-2" stroke="${INK}" fill="none" stroke-width="1.5"/>`;
@@ -35,11 +36,12 @@ function scene(S) {
   const next = S ? K.nextRoom(S) : 0, here = S && S.place === 'dungeon';
   const room = (i, x, y, w) => { const done = S && S.rooms[i].cleared, on = S && i === next;
     return `<path d="M${x} ${y + 74}V${y + 24}Q${x + w / 2} ${y - 14} ${x + w} ${y + 24}V${y + 74}z" fill="${done ? '#c98a5a' : on && here ? '#8d5a5c' : '#17101c'}" stroke="#6d5a78" stroke-width="4"/>
-    <text x="${x + w / 2}" y="${y + 98}" text-anchor="middle" fill="#f3ead9" font-size="17">${['Ossuary', 'Collapsed hall', 'Ward-stone'][i]}${done ? ': clear' : ''}</text>`; };
-  const bones = `<g stroke="#a99bb0" stroke-width="4" stroke-linecap="round"><path d="M176 318h30M182 308h20M232 318h34M240 308h18"/></g>`;
-  const rubble = `<path d="M420 326l14-20 16 8 10-14 22 26z" fill="#6d5a78"/><path d="M500 326l12-14 14 14z" fill="#6d5a78"/>`;
-  const stone = `<path d="M716 326l5-46 13-8 13 8 5 46z" fill="#83d3cb"/><path d="M734 272l13 8 5 46h-18z" fill="#4f948f"/><path d="M727 290h14M734 284v22" stroke="#17101c" stroke-width="3"/>`;
-  return `<svg class="scene" viewBox="0 0 900 372" role="img" aria-label="Cutaway of the keep with three rooms beneath it">
+    <text x="${x + w / 2}" y="${y + 98}" text-anchor="middle" fill="#f3ead9" font-size="17">${['Cistern', 'Ossuary', 'Collapsed hall', 'Ward-stone'][i]}${done ? ': clear' : ''}</text>`; };
+  const bones = `<g transform="translate(124 0)" stroke="#a99bb0" stroke-width="4" stroke-linecap="round"><path d="M176 318h30M182 308h20M232 318h34M240 308h18"/></g>`;
+  const water = `<path d="M78 326v-14q14-7 28 0t28 0 28 0 28 0v14z" fill="#4f7f9b"/><path d="M120 312v-22h30v22" stroke="#6d5a78" stroke-width="5" fill="none"/>`;
+  const rubble = `<g transform="translate(75 0)" fill="#6d5a78"><path d="M420 326l14-20 16 8 10-14 22 26z"/><path d="M500 326l12-14 14 14z"/></g>`;
+  const stone = `<g transform="translate(41 0)"><path d="M716 326l5-46 13-8 13 8 5 46z" fill="#83d3cb"/><path d="M734 272l13 8 5 46h-18z" fill="#4f948f"/><path d="M727 290h14M734 284v22" stroke="#17101c" stroke-width="3"/></g>`;
+  return `<svg class="scene" viewBox="0 0 900 372" role="img" aria-label="Cutaway of the keep with four rooms beneath it">
   <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5b2f55"/><stop offset="1" stop-color="#e0705a"/></linearGradient></defs>
   <path fill="url(#sky)" d="M0 0h900v210H0z"/><circle cx="700" cy="150" r="46" fill="#ffd9a8"/>
   <path d="M0 190Q120 110 250 170T520 150 760 178 900 140v70H0z" fill="#8a4157"/><path d="M0 206q90-46 190-20t250-6 240 14 220-24v50H0z" fill="#5d2f4b"/>
@@ -48,8 +50,8 @@ function scene(S) {
   <g fill="#ffcf87"><path d="M322 130h10v18h-10zM528 84h10v20h-10zM528 130h10v20h-10z"/></g>
   <path d="M548 44V14" stroke="#251a2e" stroke-width="4"/><path d="M548 14l34 9-34 10z" fill="#ff7357"/>
   <path d="M0 208h900v164H0z" fill="#3b2c43"/><path d="M0 208h900v10H0z" fill="#241a2b"/>
-  <path d="M438 212v24H210v24M310 306h90M560 306h100" stroke="#17101c" stroke-width="16" fill="none"/>
-  ${room(0, 130, 252, 180)}${room(1, 390, 252, 190)}${room(2, 650, 252, 170)}${bones}${rubble}${stone}</svg>`;
+  <path d="M438 212v24H135v24M215 306h60M430 306h50M645 306h50" stroke="#17101c" stroke-width="16" fill="none"/>
+  ${room(0, 50, 252, 170)}${room(1, 260, 252, 170)}${room(2, 475, 252, 170)}${room(3, 690, 252, 170)}${water}${bones}${rubble}${stone}</svg>`;
 }
 
 // ---------- shared pieces ----------
@@ -63,7 +65,12 @@ function meters(S, f) {
 const forecastWith = (S, ids) => { const o = S.out; S.out = [...new Set([...o, ...ids])]; const f = K.forecast(S, 'keep'); S.out = o; return f; };
 const health = S => { const m = K.members(S); return Math.round(100 * m.reduce((a, c) => a + Math.max(0, c.hp), 0) / m.reduce((a, c) => a + c.maxhp, 0)); };
 const spellList = c => c.spells.length ? c.spells.map(s => K.SPELLS[s].name).join(', ') : 'none left';
-const notes = () => G.notes?.length ? `<p class="warn">${G.notes.map(esc).join('<br>')}</p>` : '';
+const lvl = c => `level ${c.level}`;
+const xpText = c => K.ready(c) ? `<span class="up">Level ${c.level + 1} at the next rest</span>` : c.level >= K.MAX_LEVEL ? `${c.xp.toLocaleString('en-US')} XP` : `${c.xp.toLocaleString('en-US')} of ${K.NEXT_XP[c.cls].toLocaleString('en-US')} XP`;
+// Shown once, after the rest that granted the levels.
+const levelBox = () => G.levels?.length ? `<div class="cards levels">${G.levels.map(l => `<div class="card"><b><span>${esc(l.name)}</span><span>Level ${l.level}</span></b>Rolled ${l.roll} on a d${l.die}${l.mod ? `, Constitution ${plus(l.mod)}` : ''}: <span class="up">${plus(l.gain)} hit point${l.gain === 1 ? '' : 's'}</span>${l.extra.length ? `<small style="display:block">${cap(l.extra.join(', '))}.</small>` : ''}</div>`).join('')}</div>` : '';
+const sleepAt = where => { const r = K.rest(G.S, where); G.levels = r.levels; return r.notes; };
+const notes = () => levelBox() + (G.notes?.length ? `<p class="warn">${G.notes.map(esc).join('<br>')}</p>` : '');
 const on = (sel, fn) => app.querySelectorAll(sel).forEach(e => e.addEventListener('click', () => fn(e.dataset, e)));
 
 // ---------- screens ----------
@@ -77,7 +84,7 @@ function render() {
 function startScreen() {
   const cls = { fighter: 'Fighter: 12 hit points, armor class 4, sword and bow', cleric: 'Cleric: 9 hit points, three spells, turns undead', thief: 'Thief: 7 hit points, backstabs flanked enemies', mage: 'Mage: 5 hit points, two spells, darts' };
   app.innerHTML = `${scene()}<h1 style="margin-top:14px">The Last Keep</h1>
-  <p>The lord is dead, the wards are failing, and the dead are getting up in the cellars. Clear three rooms and mend the ward-stone before the keep comes apart. Time only passes when you rest.</p>
+  <p>The lord is dead, the wards are failing, and the dead are getting up in the cellars. Clear four rooms and mend the ward-stone before the keep comes apart. Time only passes when you rest.</p>
   <button class="go" id="roll">Create your character</button>
   <details><summary>Skip this and use a ready-made character</summary><div class="cards"><label>Your name<input id="name" maxlength="24" value="The Stranger"></label>
   <label>Your class<select id="cls">${Object.keys(cls).map(k => `<option value="${k}">${cls[k]}</option>`).join('')}</select></label>
@@ -158,7 +165,7 @@ const skillText = S => K.skillsOf(S).map(k => `${K.POSTS[k].skill} (${K.POSTS[k]
 function prepBox(c) {
   if (!c.prep.length || c.dead) return '';
   const opts = Object.entries(K.SPELLS).filter(([, s]) => s.cls === c.cls);
-  return `<div class="card"><b>${esc(c.name)}</b>${c.prep.map((p, i) => `<select id="prep-${c.id}-${i}" data-prep="${c.id}" data-i="${i}" aria-label="${esc(c.name)} spell ${i + 1}" ${c.cls === 'mage' && i ? 'disabled' : ''} style="margin-top:6px">${opts.map(([k, s]) => `<option value="${k}"${k === p ? ' selected' : ''}>${s.name}</option>`).join('')}</select>`).join('')}${c.cls === 'mage' && c.prep.length > 1 ? '<small>The second spell is a specialist\'s bonus and is fixed.</small>' : ''}</div>`;
+  return `<div class="card"><b>${esc(c.name)}</b>${c.prep.map((p, i) => `<select id="prep-${c.id}-${i}" data-prep="${c.id}" data-i="${i}" aria-label="${esc(c.name)} spell ${i + 1}" ${c.bonus && i === c.prep.length - 1 ? 'disabled' : ''} style="margin-top:6px">${opts.map(([k, s]) => `<option value="${k}"${k === p ? ' selected' : ''}>${s.name}</option>`).join('')}</select>`).join('')}${c.bonus ? '<small>The last spell is a specialist\'s bonus and is fixed.</small>' : ''}</div>`;
 }
 function keepScreen() {
   const S = G.S, going = S.party.filter(i => i !== 'you' && !S.chars[i].dead); K.setParty(S, going);
@@ -168,9 +175,9 @@ function keepScreen() {
   ${meters(S, f)}${notes()}
   <div class="two"><section><h2>Who goes down with you?</h2><p class="dim">Pick up to three. Their post stays empty tonight.</p>
   <div class="cards">${people.map(c => { const p = c.post && K.POSTS[c.post], picked = going.includes(c.id), covered = p && K.skillsOf(S).includes(c.post);
-    return `<button data-who="${c.id}" aria-pressed="${picked}" ${c.dead || c.hp <= 0 || (!picked && going.length >= 3) ? 'disabled' : ''}><b style="display:flex;justify-content:space-between"><span>${esc(c.name)}</span><span>${hpText(c)}</span></b>${c.dead ? '' : hpBar(c)}<small>${c.race} ${c.cls}, armor class ${c.ac}${c.notched ? ', notched weapon' : ''}${c.maxammo ? `, ${c.ammo} shots` : ''}<br>${p ? `If gone: ${covered ? 'you cover the ' + p.name.toLowerCase() : p.empty.toLowerCase()}` : 'No post to leave'}</small></button>`; }).join('')}</div>
+    return `<button data-who="${c.id}" aria-pressed="${picked}" ${c.dead || c.hp <= 0 || (!picked && going.length >= 3) ? 'disabled' : ''}><b style="display:flex;justify-content:space-between"><span>${esc(c.name)}</span><span>${hpText(c)}</span></b>${c.dead ? '' : hpBar(c)}<small>${c.race} ${c.cls}, ${lvl(c)}, armor class ${c.ac}${c.notched ? ', notched weapon' : ''}${c.maxammo ? `, ${c.ammo} shots` : ''}<br>${p ? `If gone: ${covered ? 'you cover the ' + p.name.toLowerCase() : p.empty.toLowerCase()}` : 'No post to leave'}${c.dead ? '' : '<br>' + xpText(c)}</small></button>`; }).join('')}</div>
   <p><button id="hire" ${S.soldiers >= 3 || S.mutiny ? 'disabled' : ''}>Draft a soldier (${K.draftCost(S) ? 'unrest +1' : 'a volunteer, no unrest'})</button></p></section>
-  <section><h2>You</h2><div class="card"><b><span>${esc(you.name)}</span><span>${hpText(you)}</span></b>${hpBar(you)}<small>${you.race} ${you.cls}, armor class ${you.ac}.${you.scores ? `<br>${scoreLine(you)}.` : ''}<br>Covers when you sleep here: ${skillText(S)}.</small></div>
+  <section><h2>You</h2><div class="card"><b><span>${esc(you.name)}</span><span>${hpText(you)}</span></b>${hpBar(you)}<small>${you.race} ${you.cls}, ${lvl(you)}, armor class ${you.ac}. ${xpText(you)}.${you.scores ? `<br>${scoreLine(you)}.` : ''}<br>Covers when you sleep here: ${skillText(S)}.</small></div>
   <details ${G.fresh ? 'open' : ''}><summary>Spells to memorize${G.fresh ? '' : ' at the next rest'}</summary><div class="cards">${['you', 'odile', 'wen'].map(i => prepBox(S.chars[i])).join('')}</div>
   <p><small>${Object.values(K.SPELLS).map(s => `<b>${s.name}.</b> ${s.text}`).join('<br>')}</small></p></details></section></div>
   ${curer && hurt.length ? `<div class="row"><span>${esc(first(curer))} has ${curer.spells.filter(s => s === 'cure').length} Cure Light Wounds ready:</span>${hurt.map(c => `<button data-cure="${c.id}">Heal ${esc(first(c))}</button>`).join('')}</div>` : ''}
@@ -181,12 +188,12 @@ function keepScreen() {
   app.querySelectorAll('[data-prep]').forEach(e => e.onchange = () => { const c = S.chars[e.dataset.prep]; c.prep[+e.dataset.i] = e.value; if (G.fresh) c.spells = c.prep.slice(); save(); });
   app.querySelector('#hire').onclick = () => { const id = K.hire(S); if (id && S.party.length < 4) K.setParty(S, [...going, id]); G.notes = S.mutiny ? ['The garrison mutinies. Every post is abandoned.'] : []; render(); };
   app.querySelector('#down').onclick = () => { G.notes = []; G.fresh = false; enter(K.nextRoom(S)); };
-  app.querySelector('#wait').onclick = () => { G.fresh = false; choose('rested at home'); G.notes = K.rest(S, 'keep').notes; render(); };
+  app.querySelector('#wait').onclick = () => { G.fresh = false; choose('rested at home'); G.notes = sleepAt('keep'); render(); };
   let sure = false; app.querySelector('#restart').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'Abandon this run?'; return; } wipe(); };
 }
 const choose = act => G.choices.push({ day: G.S.day, hp: health(G.S), act });
 function wipe() { G = null; try { localStorage.removeItem(KEY); } catch {} render(); scrollTo(0, 0); }
-function enter(i) { K.startFight(G.S, i); G.orders = {}; G.mode = null; G.sel = K.members(G.S).find(K.able)?.id; G.log = [{ r: 1, text: G.S.fight.name }, { text: G.S.fight.intro }]; render(); scrollTo(0, 0); }
+function enter(i) { G.levels = []; K.startFight(G.S, i); G.orders = {}; G.mode = null; G.sel = K.members(G.S).find(K.able)?.id; G.log = [{ r: 1, text: G.S.fight.name }, { text: G.S.fight.intro }]; render(); scrollTo(0, 0); }
 
 function choiceScreen() {
   const S = G.S, i = K.nextRoom(S), R = K.ROOMS[i], home = K.forecast(S, 'keep'), camp = K.forecast(S, 'camp'), ms = K.members(S), youUp = S.chars.you.hp > 0;
@@ -195,24 +202,24 @@ function choiceScreen() {
   const empties = Object.entries(home.posts).filter(([, p]) => !p.manned).map(([k]) => K.POSTS[k].name.toLowerCase());
   app.innerHTML = `${scene(S)}<h1 style="margin-top:12px">Press on, or rest?</h1>${meters(S)}${notes()}
   <p>The party is at ${health(S)}% of its hit points.${empties.length ? ` Unstaffed today: ${empties.join(', ')}.` : ''}</p>
-  <div class="cards">${ms.map(c => `<div class="card"><b><span>${esc(c.name)}</span><span>${hpText(c)}</span></b>${hpBar(c)}<small>${c.prep.length ? 'Spells: ' + spellList(c) : c.maxammo ? c.ammo + ' shots' : cap(c.cls)}${c.notched ? '. Notched weapon' : ''}</small>
+  <div class="cards">${ms.map(c => `<div class="card"><b><span>${esc(c.name)}</span><span>${hpText(c)}</span></b>${hpBar(c)}<small>${c.prep.length ? 'Spells: ' + spellList(c) : c.maxammo ? c.ammo + ' shots' : cap(c.cls)}${c.notched ? '. Notched weapon' : ''}<br>${cap(lvl(c))}, ${xpText(c)}</small>
   ${curers.length && c.hp < c.maxhp ? `<button data-cure="${c.id}" style="margin-top:6px">${esc(first(curers[0]))}: Cure Light Wounds</button>` : ''}</div>`).join('')}</div>
-  <div class="choice"><button id="on" class="go" ${youUp ? '' : 'disabled'}><b>Press on</b>${R.name}: ${S.rooms[i].count + (S.rooms[i].regroup || []).length + (S.wards <= 0 ? 2 : S.wards <= 2 ? 1 : 0)} waiting</button>
+  <div class="choice"><button id="on" class="go" ${youUp ? '' : 'disabled'}><b>Press on</b>${R.name}: ${K.waiting(S, i)} waiting</button>
   <button id="home"><b>Rest in the keep</b>${cost(home)}${S.rooms.some(r => r.cleared) ? ' One cleared room may refill (1 in 4).' : ''}</button>
   <button id="camp" ${youUp ? '' : 'disabled'}><b>Camp down here</b>${cost(camp)} Cleared rooms stay clear, but the camp may be attacked (1 in 4).</button></div>`;
   on('[data-cure]', d => { const by = curers[0], n = K.fieldCure(S, by.id, d.cure); G.notes = n == null ? [] : [n ? `${by.name} heals ${S.chars[d.cure].name} for ${n}.` : `${by.name}'s spell fails.`]; render(); });
   app.querySelector('#on').onclick = () => { choose('pressed on to ' + R.name.toLowerCase()); S.stats.pressed++; G.notes = []; enter(i); };
-  app.querySelector('#home').onclick = () => { choose('rested in the keep'); G.notes = K.rest(S, 'keep').notes; render(); scrollTo(0, 0); };
-  app.querySelector('#camp').onclick = () => { choose('camped'); G.notes = []; if (K.nightRoll(S)) { G.camp = true; enter('night'); } else { G.notes = K.rest(S, 'camp').notes; render(); } };
+  app.querySelector('#home').onclick = () => { choose('rested in the keep'); G.notes = sleepAt('keep'); render(); scrollTo(0, 0); };
+  app.querySelector('#camp').onclick = () => { choose('camped'); G.notes = []; if (K.nightRoll(S)) { G.camp = true; enter('night'); } else { G.notes = sleepAt('camp'); render(); } };
 }
 function endScreen() {
   const S = G.S, won = S.over === 'won', dead = Object.values(S.chars).filter(c => c.dead);
   const report = [`The Last Keep: ${won ? 'ward-stone mended' : 'expedition lost'} on day ${S.day}`, `${S.chars.you.race} ${S.chars.you.cls}, ${skillText(S)}. ${scoreLine(S.chars.you) ? `${scoreLine(S.chars.you)} (${G.method === 'order' ? '3d6 in order' : '4d6'}, roll ${G.rolls}). ` : 'Ready-made. '}Supplies ${S.supplies}, wards ${S.wards}, unrest ${S.unrest}${S.mutiny ? ', mutiny' : ''}`,
-    `Rounds fought ${S.stats.rounds}, retreats ${S.stats.retreats}, XP ${S.xp}`, `Dead: ${dead.map(c => c.name).join(', ') || 'none'}`, ...G.choices.map(c => `Day ${c.day}, ${c.hp}% health: ${c.act}`)];
+    `Rounds fought ${S.stats.rounds}, retreats ${S.stats.retreats}`, S.party.map(i => S.chars[i]).map(c => `${c.name} level ${c.level}, ${c.xp} XP`).join('; '), `Dead: ${dead.map(c => c.name).join(', ') || 'none'}`, ...G.choices.map(c => `Day ${c.day}, ${c.hp}% health: ${c.act}`)];
   app.innerHTML = `${scene(S)}<h1 style="margin-top:12px">${won ? 'The ward-stone holds' : 'The keep waits for no one'}</h1>
   <p>${won ? `Day ${S.day}. Light runs through the walls again, for now. Behind the stone is a door, and a ledger of names.` : S.chars.you.dead && !dead.every(c => S.party.includes(c.id)) || dead.length < S.party.length ? 'You died in the cellars. The others carry on without you.' : `Day ${S.day}. Nobody came back up the stairs.`}</p>${meters(S)}
   <div class="two"><section><h2>Your decisions</h2>${G.choices.map(c => `<p><b>Day ${c.day}</b>, ${c.hp}% health: ${esc(c.act)}</p>`).join('') || '<p>You never had to choose.</p>'}</section>
-  <section><h2>The cost</h2><p>${dead.length ? 'Dead: ' + dead.map(c => esc(c.name)).join(', ') : 'Everyone lived.'}</p><p>${S.stats.rounds} rounds fought, ${S.stats.retreats} retreats, ${S.xp} XP between you.</p>
+  <section><h2>The cost</h2><p>${dead.length ? 'Dead: ' + dead.map(c => esc(c.name)).join(', ') : 'Everyone lived.'}</p><p>${S.stats.rounds} rounds fought, ${S.stats.retreats} retreats.</p><p>${S.party.map(i => S.chars[i]).map(c => `${esc(c.name)}: ${lvl(c)}, ${c.xp.toLocaleString('en-US')} XP`).join('<br>')}</p>
   <div class="row"><button class="go" id="again">Play again</button><button id="copy">Copy run report</button></div></section></div>`;
   app.querySelector('#again').onclick = wipe;
   app.querySelector('#copy').onclick = async e => { try { await navigator.clipboard.writeText(report.join('\n')); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy was blocked'; } };
@@ -254,7 +261,7 @@ function actions(S, u) {
   const near = K.engaged(S, u), sp = [...new Set(u.spells)];
   return b('attack', 'Melee') + (u.ranged ? b('shoot', `Shoot (${u.ammo})`, near || !u.ammo) : '') + b('move', 'Move') + b('guard', 'Hold')
     + sp.map(k => b(k, K.SPELLS[k].name + (u.spells.filter(x => x === k).length > 1 ? ` \u00d7${u.spells.filter(x => x === k).length}` : ''))).join('')
-    + (u.cls === 'cleric' ? b('turn', 'Turn undead', S.fight.turned.includes(u.id)) : '')
+    + (u.cls === 'cleric' ? b('turn', 'Turn undead', S.fight.turned.includes(u.id) || !S.fight.foes.some(f => f.undead && !f.dead)) : '')
     + (K.members(S).some(m => m.hp <= 0 && !m.bound) ? b('bind', 'Bind wounds') : '');
 }
 const HINT = { attack: 'Tap an enemy. Your weapon is chosen for the best damage.', shoot: 'Tap an enemy. Shots into a melee can hit anyone in it.', move: 'Tap a square. Within the brighter squares you can still strike. Walking away from an enemy more than a third of your move draws a free swing.', missile: 'Tap an enemy. Never misses, but the spell is lost if you are hit first.', burning: 'Tap an enemy. You must be able to reach it.', cure: 'Tap an ally you can reach.', prot: 'Tap an ally you can reach.', bind: 'Tap a fallen ally you can reach.' };
@@ -334,10 +341,10 @@ async function play(act) {
   playing = false; skip = false; view = null; if (G === mine) render();
 }
 function leave() {
-  const S = G.S, r = S.fight.result, xp = S.fight.xp; K.endFight(S);
+  const S = G.S, r = S.fight.result; K.endFight(S); G.levels = [];
   if (S.over) { G.camp = false; render(); return scrollTo(0, 0); }
   G.notes = [];
-  if (G.camp) { G.camp = false; if (r === 'won') G.notes = ['The camp held.', ...K.rest(S, 'camp').notes]; else G.notes = ['You fled the camp. No one has rested.']; }
+  if (G.camp) { G.camp = false; if (r === 'won') G.notes = ['The camp held.', ...sleepAt('camp')]; else G.notes = ['You fled the camp. No one has rested.']; }
   else if (r === 'fled') G.notes = ['You got out. Behind you, the bones are already pulling themselves together: the room is full again.'];
   render(); scrollTo(0, 0);
 }
@@ -345,7 +352,7 @@ addEventListener('keydown', e => {
   if (!G?.S.fight || playing || G.S.fight.result || /INPUT|SELECT/.test(e.target.tagName)) return;
   const m = K.members(G.S)[+e.key - 1]; if (m) { G.sel = m.id; G.mode = null; render(); } else if (e.key === 'Escape' && G.mode) { G.mode = null; render(); }
 });
-const boot = d => { let s = d && d.S ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem(KEY)); } catch {} G = s && s.S && s.S.v === 1 ? s : null;
+const boot = d => { let s = d && d.S ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem(KEY)); } catch {} G = s && s.S && s.S.v === 1 ? s : null; if (G) K.migrate(G.S);
   if (!G) { draft = d?.draft || null; if (!draft) try { draft = JSON.parse(localStorage.getItem(KEY + '-draft')); } catch {} }
   render(); };
 window.claude?.hot?.snapshot(() => G || { draft });
