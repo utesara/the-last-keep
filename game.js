@@ -72,7 +72,7 @@ function render() {
   return G.S.place === 'keep' ? keepScreen() : choiceScreen();
 }
 function startScreen() {
-  const cls = { fighter: 'Fighter: 12 hit points, armor class 4, sword and bow', cleric: 'Cleric: 9 hit points, three spells, turns undead', thief: 'Thief: 7 hit points, backstabs flanked enemies', mage: 'Mage: 5 hit points, one spell, darts' };
+  const cls = { fighter: 'Fighter: 12 hit points, armor class 4, sword and bow', cleric: 'Cleric: 9 hit points, three spells, turns undead', thief: 'Thief: 7 hit points, backstabs flanked enemies', mage: 'Mage: 5 hit points, two spells, darts' };
   app.innerHTML = `${scene()}<h1 style="margin-top:14px">The Last Keep</h1>
   <p>The lord is dead, the wards are failing, and the dead are getting up in the cellars. Clear three rooms and mend the ward-stone before the keep comes apart. Time only passes when you rest.</p>
   <div class="cards"><label>Your name<input id="name" maxlength="24" value="The Stranger"></label>
@@ -89,7 +89,7 @@ function startScreen() {
 function prepBox(c) {
   if (!c.prep.length || c.dead) return '';
   const opts = Object.entries(K.SPELLS).filter(([, s]) => s.cls === c.cls);
-  return `<div class="card"><b>${esc(c.name)}</b>${c.prep.map((p, i) => `<select id="prep-${c.id}-${i}" data-prep="${c.id}" data-i="${i}" aria-label="${esc(c.name)} spell ${i + 1}" style="margin-top:6px">${opts.map(([k, s]) => `<option value="${k}"${k === p ? ' selected' : ''}>${s.name}</option>`).join('')}</select>`).join('')}</div>`;
+  return `<div class="card"><b>${esc(c.name)}</b>${c.prep.map((p, i) => `<select id="prep-${c.id}-${i}" data-prep="${c.id}" data-i="${i}" aria-label="${esc(c.name)} spell ${i + 1}" ${c.cls === 'mage' && i ? 'disabled' : ''} style="margin-top:6px">${opts.map(([k, s]) => `<option value="${k}"${k === p ? ' selected' : ''}>${s.name}</option>`).join('')}</select>`).join('')}${c.cls === 'mage' && c.prep.length > 1 ? '<small>The second spell is a specialist\'s bonus and is fixed.</small>' : ''}</div>`;
 }
 function keepScreen() {
   const S = G.S, going = S.party.filter(i => i !== 'you' && !S.chars[i].dead); K.setParty(S, going);
@@ -122,7 +122,7 @@ function enter(i) { K.startFight(G.S, i); G.orders = {}; G.mode = null; G.sel = 
 function choiceScreen() {
   const S = G.S, i = K.nextRoom(S), R = K.ROOMS[i], home = K.forecast(S, 'keep'), camp = K.forecast(S, 'camp'), ms = K.members(S), youUp = S.chars.you.hp > 0;
   const curers = ms.filter(c => c.hp > 0 && c.spells.includes('cure'));
-  const cost = f => `Supplies ${signed(f.supplies)}, wards ${signed(f.wards)}, unrest ${signed(f.unrest)}. Heals ${f.heal} each and restores spells.`;
+  const cost = f => `Supplies ${signed(f.supplies)}, wards ${signed(f.wards)}, unrest ${signed(f.unrest)}. Heals ${f.heal} each${f.cures ? `, plus ${f.cures} cures from ${first(f.posts.infirmary.who)}` : ''}, and restores spells.${f.forge ? '' : ' Weapons go dull.'}`;
   const empties = Object.entries(home.posts).filter(([, p]) => !p.manned).map(([k]) => K.POSTS[k].name.toLowerCase());
   app.innerHTML = `${scene(S)}<h1 style="margin-top:12px">Press on, or rest?</h1>${meters(S)}${notes()}
   <p>The party is at ${health(S)}% of its hit points.${empties.length ? ` Unstaffed today: ${empties.join(', ')}.` : ''}</p>
@@ -194,8 +194,8 @@ function fightScreen() {
   app.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${esc(F.name)}</h2><span class="dim">Day ${S.day}</span></div>
   <div class="two"><section><svg id="board" viewBox="0 0 ${K.W * C} ${K.H * C}" aria-label="Battle grid">${boardSvg(S)}</svg>
   <div class="heroes">${K.members(S).map(c => `<button data-hero="${c.id}" aria-pressed="${c.id === G.sel}" ${playing || F.result ? 'disabled' : ''}><b>${esc(first(c))}</b> <span id="hp-${c.id}">${hpText(c)}</span><span id="bar-${c.id}">${hpBar(c)}</span><small>${esc(orderText(S, c))}</small></button>`).join('')}</div></section>
-  <section>${done ? '' : `<div class="row" id="acts">${playing ? '' : actions(S, u)}</div><p class="dim" id="hint">${playing ? 'The round plays out in initiative order.' : HINT[G.mode] || 'Tap an enemy to attack or a square to move. Anyone without orders fights on their own.'}</p>`}
-  <div class="row" style="margin:10px 0">${done ? '<button class="go" id="leave">Continue</button>' : playing ? '<button id="skip">Skip ahead</button>' : `<button class="go" id="fight">Fight round ${F.round}</button><button id="flee">Retreat</button>${Object.keys(G.orders).length ? '<button id="clear">Clear orders</button>' : ''}`}</div>
+  <section>${done ? '' : `<div class="row" id="acts">${playing ? '' : actions(S, u)}</div><p class="dim" id="hint">${playing ? 'The round plays out in initiative order.' : HINT[G.mode] || 'Tap an enemy to attack or a square to move. Anyone without orders fights on their own. If you retreat, the room fills again.'}</p>`}
+  <div class="row" style="margin:10px 0">${done ? '<button class="go" id="leave">Continue</button>' : playing ? '<button id="skip">Skip ahead</button>' : `<button class="go" id="fight">Fight round ${F.round}</button><button id="flee" title="The room fills again if you leave it">Retreat</button>${Object.keys(G.orders).length ? '<button id="clear">Clear orders</button>' : ''}`}</div>
   <div id="log" aria-live="polite" tabindex="0" aria-label="Combat log">${G.log.map(logLine).join('')}</div></section></div>`;
   const log = app.querySelector('#log'); log.scrollTop = log.scrollHeight;
   on('[data-hero]', d => { if (['cure', 'prot', 'bind'].includes(G.mode) && d.hero !== G.sel) return pickUnit(d.hero); G.sel = d.hero; G.mode = null; render(); });
@@ -269,7 +269,7 @@ function leave() {
   if (S.over) { G.camp = false; render(); return scrollTo(0, 0); }
   G.notes = [];
   if (G.camp) { G.camp = false; if (r === 'won') G.notes = ['The camp held.', ...K.rest(S, 'camp').notes]; else G.notes = ['You fled the camp. No one has rested.']; }
-  else if (r === 'fled') G.notes = ['You got out. What you destroyed stays destroyed.'];
+  else if (r === 'fled') G.notes = ['You got out. Behind you, the bones are already pulling themselves together: the room is full again.'];
   render(); scrollTo(0, 0);
 }
 addEventListener('keydown', e => {

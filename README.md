@@ -31,7 +31,8 @@ Tuning numbers are in `START`, `TUNE` and `ROOMS` in `engine.js`.
 
 ## Known gaps
 
-- In simulation, reckless play is not punished enough, and the forge and infirmary cost too little to leave empty.
-- Mages are the weakest player class.
+- Balance has only been checked with a simple bot, not by people.
+- For the bot, win rates run from 49% to 88% depending on companions. Odile, Pell and Wen together are weakest; Brannoc's parties are among the strongest.
+- Thieves and mages win less often than fighters and clerics.
 - Ability scores are fixed and nobody levels up.
 - Rule numbers were written from memory and need checking.

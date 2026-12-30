@@ -38,17 +38,17 @@ const PEOPLE = {
   corin:   { name: 'Corin Hald', race: 'Human', cls: 'fighter', post: 'order', maxhp: 11, ac: 3, mv: 12, hit: 0, dmg: 1, melee: ['sword', 'mace'] },
   odile:   { name: 'Odile Marr', race: 'Human', cls: 'cleric', post: 'infirmary', maxhp: 8, ac: 4, mv: 12, hit: 0, dmg: 0, melee: ['mace'], prep: ['cure', 'cure', 'bless'] },
   pell:    { name: 'Pell Underbough', race: 'Halfling', cls: 'thief', post: 'stores', maxhp: 6, ac: 5, mv: 6, hit: 0, dmg: 0, rhit: 3, melee: ['short', 'club'], ranged: 'sling', ammo: 12 },
-  wen:     { name: 'Wen Asher', race: 'Half-elf', cls: 'mage', post: 'wards', maxhp: 4, ac: 8, mv: 12, hit: 0, dmg: 0, rhit: 1, melee: ['staff'], ranged: 'darts', ammo: 12, prep: ['missile'] },
+  wen:     { name: 'Wen Asher', race: 'Half-elf', cls: 'mage', post: 'wards', maxhp: 4, ac: 8, mv: 12, hit: 0, dmg: 0, rhit: 1, melee: ['staff'], ranged: 'darts', ammo: 12, prep: ['missile', 'burning'] },
 };
 const PLAYER = {
   fighter: { maxhp: 12, ac: 4, hit: 1, dmg: 1, melee: ['sword', 'mace'], ranged: 'bow', ammo: 12 },
   cleric:  { maxhp: 9, ac: 4, hit: 0, dmg: 0, melee: ['mace'], ranged: 'sling', ammo: 12, prep: ['cure', 'cure', 'prot'] },
   thief:   { maxhp: 7, ac: 5, hit: 0, dmg: 0, rhit: 2, melee: ['short', 'club'], ranged: 'bow', ammo: 12 },
-  mage:    { maxhp: 5, ac: 8, hit: 0, dmg: 0, rhit: 1, melee: ['staff'], ranged: 'darts', ammo: 12, prep: ['missile'] },
+  mage:    { maxhp: 5, ac: 8, hit: 0, dmg: 0, rhit: 1, melee: ['staff'], ranged: 'darts', ammo: 12, prep: ['missile', 'burning'] },
 };
 const POSTS = {
-  forge:     { name: 'Forge', skill: 'Blacksmithing', manned: 'Weapons mended, ammunition refilled', empty: 'No repairs or new ammunition' },
-  infirmary: { name: 'Infirmary', skill: 'Healing', manned: 'A night in the keep heals 3', empty: 'A night in the keep heals 1' },
+  forge:     { name: 'Forge', skill: 'Blacksmithing', manned: 'Weapons mended, ammunition refilled', empty: 'Weapons used that day go dull, no new ammunition' },
+  infirmary: { name: 'Infirmary', skill: 'Healing', manned: 'A night in the keep heals 3', empty: 'A night in the keep heals 1, with no cures' },
   stores:    { name: 'Stores', skill: 'Cooking', manned: 'Supplies fall 1 a day', empty: 'Supplies fall 2 a day' },
   wards:     { name: 'Wards', skill: 'Spellcraft', manned: 'Wards fall 1 every second day', empty: 'Wards fall 1 every day' },
   order:     { name: 'Order', skill: 'Etiquette', manned: 'Unrest holds steady', empty: 'Unrest rises 1 a day' },
@@ -69,7 +69,7 @@ const NIGHT = { name: 'Night attack', kind: 'skeleton', count: 3, goalXp: 0, int
 // The full design starts at 20 / 10 / 2 for eight rooms. These are scaled for three.
 const START = { supplies: 10, wards: 6, unrest: 4 };
 // Numbers the simulator is allowed to vary.
-const TUNE = { refill: 4, regroup: 0.5 };
+const TUNE = { refill: 4, regroup: 0.5, dull: 1, ward: 3, rise: 1 };
 
 // ---------- dice ----------
 function rnd(S) {
@@ -295,14 +295,14 @@ function startFight(S, i) {
   for (let k = 0; k < n; k++) add(R.kind);
   regroup.forEach(add);
   if (!night) S.rooms[i].regroup = [];
-  S.fight = { room: i, name: R.name, intro: R.intro, map: R.map, foes, round: 1, hurt: {}, turned: [], fled: 0, result: null };
+  S.fight = { start: night ? 0 : S.rooms[i].count, room: i, name: R.name, intro: R.intro, map: R.map, foes, round: 1, hurt: {}, turned: [], fled: 0, result: null };
   const right = []; for (const x of [9, 8, 10]) for (const y of [3, 4, 2, 5, 1, 6, 0, 7]) if (R.map[y][x] !== '#') right.push([x, y]);
   foes.forEach((f, k) => { [f.x, f.y] = right[k]; });
   const back = c => c.cls === 'mage' ? 2 : c.cls === 'thief' ? 1 : 0;
   const left = [[2, 3], [2, 4], [1, 3], [1, 4]];
   members(S).slice().sort((a, b) => back(a) - back(b)).forEach((c, k) => { [c.x, c.y] = left[k]; c.fx = {}; });
   for (const p of S.party) if (!S.out.includes(p)) S.out.push(p);
-  S.place = 'dungeon';
+  S.place = 'dungeon'; S.fought = true;
   return S.fight;
 }
 function resolveRound(S, orders) {
@@ -354,7 +354,7 @@ function finish(S, r, ev) {
   const slain = F.foes.filter(f => f.dead && !f.fled);
   members(S).forEach(c => { c.fx = {}; if (c.hp <= 0) c.bound = true; });
   if (r === 'lost') { S.over = 'lost'; members(S).forEach(c => { c.dead = true; }); ev.push({ t: 'end', result: r, text: 'No one is left standing.' }); return; }
-  let xp = slain.reduce((a, f) => a + f.xp, 0);
+  let xp = r === 'won' ? slain.reduce((a, f) => a + f.xp, 0) : 0;
   if (r === 'won' && F.room !== 'night') {
     const rm = S.rooms[F.room]; if (!rm.paid) { xp += ROOMS[F.room].goalXp; rm.paid = true; }
     rm.cleared = true;
@@ -372,7 +372,8 @@ function retreat(S) {
   const st = members(S).filter(able).length, down = members(S).filter(c => !able(c));
   if (!members(S).some(able)) { finish(S, 'lost', ev); return ev; }
   down.sort((a, b) => (b.id === 'you') - (a.id === 'you') || b.hp - a.hp).slice(st).forEach(c => { c.dead = true; ev.push({ t: 'die', id: c.id, text: `${c.name} is left behind.` }); });
-  if (F.room !== 'night') { const left = F.foes.filter(f => !f.dead); S.rooms[F.room].count = Math.max(1, left.filter(f => f.kind === ROOMS[F.room].kind).length); S.rooms[F.room].regroup = left.filter(f => f.kind !== ROOMS[F.room].kind).map(f => f.kind); }
+  if (F.room !== 'night') { const left = F.foes.filter(f => !f.dead); const start = F.start ?? ROOMS[F.room].count, same = Math.min(start, left.filter(f => f.kind === ROOMS[F.room].kind).length);
+    S.rooms[F.room].count = Math.max(1, same + Math.ceil((start - same) * TUNE.rise)); /* a room you do not hold fills again */ S.rooms[F.room].regroup = left.filter(f => f.kind !== ROOMS[F.room].kind).map(f => f.kind); }
   finish(S, 'fled', ev);
   return ev;
 }
@@ -397,18 +398,31 @@ function forecast(S, where) {
   const wards = p.wards.manned ? (S.wardTick % 2 === 1 ? -1 : 0) : -1;
   const starving = S.supplies <= 0;
   let unrest = p.order.manned ? 0 : 1; if (starving) unrest++; if (S.wards <= 0) unrest++;
-  return { posts: p, supplies, wards, unrest, heal: starving ? 0 : where === 'keep' && p.infirmary.manned ? 3 : 1, forge: where === 'keep' && p.forge.manned };
+  const cures = where === 'keep' && p.infirmary.manned && !p.infirmary.byYou && p.infirmary.who.hp > 0 ? TUNE.ward : 0;
+  return { posts: p, cures, supplies, wards, unrest, heal: starving ? 0 : where === 'keep' && p.infirmary.manned ? 3 : 1, forge: where === 'keep' && p.forge.manned };
 }
 function rest(S, where) {
   const f = forecast(S, where), notes = [], before = { supplies: S.supplies, wards: S.wards, unrest: S.unrest };
   S.stats[where === 'keep' ? 'keepRests' : 'campRests']++;
   S.supplies = Math.max(0, S.supplies + f.supplies); S.wards = Math.max(0, S.wards + f.wards); S.unrest = Math.min(10, S.unrest + f.unrest); S.wardTick++;
+  // A cleric who stayed home spends the day's cures on the wounded, worst first.
+  if (f.cures) {
+    let n = 0;
+    for (let k = 0; k < f.cures; k++) {
+      const t = Object.values(S.chars).filter(c => !c.dead && c.hp < c.maxhp).sort((a, b) => a.hp / a.maxhp - b.hp / b.maxhp)[0];
+      if (t) { n++; heal(S, t); }
+    }
+    if (n) notes.push(`${f.posts.infirmary.who.name} spent ${n} cure${n > 1 ? 's' : ''} on the wounded.`);
+  }
   for (const c of Object.values(S.chars)) {
     if (c.dead) continue;
     if (c.hp <= 0) c.hp = 1; else c.hp = Math.min(c.maxhp, c.hp + f.heal);   // the fallen wake at 1, even when starving
     c.bound = false; c.spells = c.prep.slice();
     if (f.forge) { c.notched = false; c.ammo = c.maxammo; }
+    else if (TUNE.dull && S.fought && S.party.includes(c.id)) c.notched = true;   // a day's fighting dulls every edge
   }
+  if (!f.forge && TUNE.dull && S.fought) notes.push('No one worked the forge. Every weapon used is dull: -1 to hit in melee.');
+  S.fought = false;
   if (f.forge) notes.push('The forge mended weapons and refilled ammunition.');
   if (where === 'keep') {
     const done = S.rooms.map((r, i) => i).filter(i => S.rooms[i].cleared);

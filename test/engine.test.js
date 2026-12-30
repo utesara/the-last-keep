@@ -37,7 +37,7 @@ test('damage before a spell goes off loses the spell', () => {
     const S = setup(i * 31 + 7), w = S.chars.wen, f = S.fight.foes[0]; S.fight.foes = [f];
     w.hp = w.maxhp = 50; w.ac = 10; f.thac0 = 1; f.speed = -20; [w.x, w.y] = [5, 3]; [f.x, f.y] = [6, 3]; f.hp = 50;
     const ev = K.resolveRound(S, { wen: { t: 'cast', spell: 'missile', target: f.id }, you: { t: 'guard' }, corin: { t: 'guard' }, odile: { t: 'guard' } });
-    if (ev.some(e => e.t === 'attack' && e.to === 'wen' && e.hit)) { seen++; if (ev.some(e => e.t === 'fizzle') && !w.spells.length && f.hp === 50) lost++; }
+    if (ev.some(e => e.t === 'attack' && e.to === 'wen' && e.hit)) { seen++; if (ev.some(e => e.t === 'fizzle') && w.spells.length === 1 && f.hp === 50) lost++; }
   }
   assert.ok(seen > 200); assert.equal(lost, seen);
 });
@@ -60,12 +60,26 @@ test('an absent companion leaves the post empty', () => {
   S.party = ['you', 'brannoc']; assert.equal(K.forecast(S, 'camp').forge, false);
 });
 test('resting restores spells and spends the forecast', () => {
-  const S = K.newGame({ seed: 4 }); S.chars.odile.spells = []; S.chars.odile.hp = 1; S.out = ['pell'];
-  K.rest(S, 'keep'); assert.equal(S.chars.odile.spells.length, 3); assert.equal(S.chars.odile.hp, 4); assert.equal(S.supplies, K.START.supplies - 2); assert.equal(S.day, 2);
+  const S = K.newGame({ seed: 4 }); S.chars.odile.spells = []; S.chars.odile.hp = 1; S.out = ['pell', 'odile'];
+  K.rest(S, 'keep'); assert.equal(S.chars.odile.spells.length, 3); assert.equal(S.chars.odile.hp, 2); assert.equal(S.supplies, K.START.supplies - 2); assert.equal(S.day, 2);
 });
 test('an empty store stops healing but never strands the player', () => {
-  const S = K.newGame(); S.supplies = 0; S.chars.you.hp = -8; S.chars.corin.hp = 4;
+  const S = K.newGame(); S.supplies = 0; S.out = ['odile']; S.chars.you.hp = -8; S.chars.corin.hp = 4;
   K.rest(S, 'keep'); assert.equal(S.chars.you.hp, 1); assert.equal(S.chars.corin.hp, 4);
+});
+test('a cleric at home cures the wounded; one on the expedition does not', () => {
+  const heal = out => { let t = 0; for (let i = 0; i < 400; i++) { const S = K.newGame({ seed: i }); S.chars.you.maxhp = 60; S.chars.you.hp = 10; S.out = out; K.rest(S, 'keep'); t += S.chars.you.hp - 10; } return t / 400; };
+  assert.ok(Math.abs(heal([]) - 16.5) < 0.6);      // three 1d8 cures and 3 for the night
+  assert.equal(heal(['odile']), 1);
+});
+test('fighting without a forge leaves weapons dull', () => {
+  const S = setup(2); K.endFight(S); S.out.push('brannoc'); K.rest(S, 'keep');
+  assert.equal(S.chars.corin.notched, true); assert.equal(S.chars.pell.notched, false);
+  K.rest(S, 'keep'); assert.equal(S.chars.corin.notched, false);
+});
+test('a room refills when the party retreats, and pays no XP', () => {
+  const S = setup(5); S.fight.foes.slice(0, 4).forEach(f => { f.dead = true; });
+  K.retreat(S); assert.equal(S.rooms[0].count, 6); assert.equal(S.rooms[0].cleared, false); assert.equal(S.xp, 0);
 });
 test('the same seed and orders replay exactly, through JSON', () => {
   const a = setup(42); let b = JSON.parse(JSON.stringify(a));
