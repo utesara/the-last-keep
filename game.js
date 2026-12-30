@@ -308,8 +308,8 @@ function fightScreen() {
   app.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${esc(F.name)}</h2><span class="dim">Day ${S.day}</span></div>
   <div class="two"><section><svg id="board" viewBox="0 0 ${K.W * C} ${K.H * C}" aria-label="Battle grid">${boardSvg(S)}</svg>
   <div class="heroes">${K.members(S).map(c => `<button data-hero="${c.id}" aria-pressed="${c.id === G.sel}" ${playing || F.result ? 'disabled' : ''}><b>${esc(first(c))}</b> <span id="hp-${c.id}">${hpText(c)}</span><span id="bar-${c.id}">${hpBar(c)}</span><small>${esc(orderText(S, c))}</small></button>`).join('')}</div></section>
-  <section>${done ? '' : `<div class="row" id="acts">${playing ? '' : actions(S, u)}</div><p class="dim" id="hint">${playing ? 'The round plays out in initiative order.' : HINT[G.mode] || 'Tap an enemy to attack or a square to move. Anyone without orders fights on their own. If you retreat from the dead, they all rise again.'}</p>`}
-  <div class="row" style="margin:10px 0">${done ? '<button class="go" id="leave">Continue</button>' : playing ? '<button id="skip">Skip ahead</button>' : `<button class="go" id="fight">Fight round ${F.round}</button><button id="flee" title="The dead rise again if you leave the room">Retreat</button>${Object.keys(G.orders).length ? '<button id="clear">Clear orders</button>' : ''}`}</div>
+  <section>${done ? '' : `<div class="row" id="acts">${playing ? '' : actions(S, u)}</div><p class="dim" id="hint">${playing ? 'The round plays out in initiative order.' : HINT[G.mode] || 'Tap an enemy to attack or a square to move. Attack orders stand until the target falls, and anyone without orders fights on their own. Fight on keeps going until someone is in trouble. If you retreat from the dead, they all rise again.'}</p>`}
+  <div class="row" style="margin:10px 0">${done ? '<button class="go" id="leave">Continue</button>' : playing ? `<button id="skip">Skip ahead</button>${running ? '<button id="stop">Stop after this round</button>' : ''}` : `<button class="go" id="fight">Fight round ${F.round}</button><button id="on" title="Keeps fighting until someone falls, is paralyzed or drops to half health">Fight on</button><button id="flee" title="The dead rise again if you leave the room">Retreat</button>${Object.keys(G.orders).length ? '<button id="clear">Clear orders</button>' : ''}`}</div>
   <div id="log" aria-live="polite" tabindex="0" aria-label="Combat log">${G.log.map(logLine).join('')}</div></section></div>`;
   const log = app.querySelector('#log'); log.scrollTop = log.scrollHeight;
   on('[data-hero]', d => { if (G.mode === 'potion' || ['cure', 'prot', 'bind'].includes(G.mode) && d.hero !== G.sel) return pickUnit(d.hero); G.sel = d.hero; G.mode = null; render(); });
@@ -318,6 +318,7 @@ function fightScreen() {
   board.onclick = hit; board.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hit(e); } };
   const btn = (id, fn) => { const e = app.querySelector(id); if (e) e.onclick = fn; };
   btn('#fight', () => play(() => K.resolveRound(S, G.orders)));
+  btn('#on', fightOn); btn('#stop', e => { running = false; e.target.disabled = true; });
   btn('#flee', () => play(() => K.retreat(S)));
   btn('#clear', () => { G.orders = {}; render(); });
   btn('#skip', () => { skip = true; });
@@ -344,18 +345,38 @@ function pickUnit(id) {
 }
 function pickCell(x, y) {
   const S = G.S, u = S.chars[G.sel], there = K.units(S).find(o => o.x === x && o.y === y);
-  if (there) return pickUnit(there.id);        // small creatures: the whole square counts if (!u || !K.able(u) || (G.mode && G.mode !== 'move')) return;
+  if (there) return pickUnit(there.id);        /* small creatures: the whole square counts */
+  if (!u || !K.able(u) || (G.mode && G.mode !== 'move')) return;
   if (K.reach(S, u).some(c => c.x === x && c.y === y && c.d && c.stand && c.d <= u.mv)) order({ t: 'move', x, y });
 }
-const sleep = ms => new Promise(r => setTimeout(r, skip ? 0 : calm ? ms / 3 : ms));
+let lastSkip = false;
+const sleep = ms => new Promise(r => setTimeout(r, skip ? 0 : calm ? ms / 3 : running ? ms * .6 : ms));
 function pop(id, text, color) {
   if (skip) return; const v = view[id], b = app.querySelector('#board'); if (!v || !b) return;
   const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('transform', `translate(${v.x * C + 24} ${v.y * C + 6})`);
   g.innerHTML = `<text class="pop" fill="${color}">${esc(text)}</text>`; b.append(g); setTimeout(() => g.remove(), 800);
 }
+// Attack orders stand until the target is gone or the order no longer makes sense.
+const standing = (S, orders) => Object.fromEntries(Object.entries(orders).filter(([id, o]) => {
+  const u = S.chars[id], t = o.target && K.find(S, o.target);
+  return ['attack', 'shoot'].includes(o.t) && K.able(u) && t && !t.dead && (o.t === 'attack' || (u.ammo > 0 && !K.engaged(S, u)));
+}));
+// Fights round after round, and hands control back as soon as someone is in trouble.
+let running = false;
+async function fightOn() {
+  const S = G.S, mine = G, state = () => Object.fromEntries(K.members(S).map(c => [c.id, [c.hp <= c.maxhp / 2, c.hp <= 0, !!c.fx.para]]));
+  running = true; let fast = false;
+  while (running && G === mine && !S.fight.result) {
+    const was = state(); skip = fast; await play(() => K.resolveRound(S, G.orders)); fast = lastSkip;
+    if (G !== mine) break;
+    const now = state(), who = K.members(S).find(c => now[c.id].some((v, i) => v && !was[c.id]?.[i]));
+    if (who && !S.fight.result) { G.log.push({ text: `Stopped: ${who.hp <= 0 ? `${who.name} is down` : who.fx.para ? `${who.name} is paralyzed` : `${who.name} is badly hurt`}.` }); G.sel = K.able(who) ? who.id : G.sel; break; }
+  }
+  running = false; if (G === mine) render();
+}
 async function play(act) {
-  const S = G.S; if (playing) return; playing = true; skip = false; view = snap(S); const mine = G;
-  const ev = act(); G.orders = {}; G.mode = null;
+  const S = G.S; if (playing) return; playing = true; if (!running) skip = false; view = snap(S); const mine = G;
+  const ev = act(); G.orders = standing(S, G.orders); G.mode = null;
   if (!K.members(S).some(m => m.id === G.sel && K.able(m))) G.sel = K.members(S).find(K.able)?.id;
   const before = G.log.length; for (const e of ev) if (e.text) G.log.push({ r: e.t === 'round' ? 1 : 0, text: e.text, roll: e.roll });
   if (G.log.length > 160) G.log.splice(0, G.log.length - 160);
@@ -366,19 +387,19 @@ async function play(act) {
     if (G !== mine) break;
     if (e.text) { log.insertAdjacentHTML('beforeend', logLine({ r: e.t === 'round', text: e.text, roll: e.roll })); log.scrollTop = log.scrollHeight; }
     const v = view[e.to || e.id], tok = id => app.querySelector('#tok-' + id);
-    if (e.t === 'move') { for (const [x, y] of e.path) { view[e.id].x = x; view[e.id].y = y; const t = tok(e.id); if (t) t.style.transform = `translate(${x * C + 24}px,${y * C + 26}px)`; await sleep(110); } continue; }
+    if (e.t === 'move') { for (const [x, y] of e.path) { view[e.id].x = x; view[e.id].y = y; const t = tok(e.id); if (t) t.style.transform = `translate(${x * C + 24}px,${y * C + 26}px)`; await sleep(70); } continue; }
     let redraw = true;
     if (e.t === 'attack') { const a = tok(e.id), s = view[e.id], dx = Math.sign(v.x - s.x) * 10, dy = Math.sign(v.y - s.y) * 10;
-      if (a && !skip) { a.style.transform = `translate(${s.x * C + 24 + dx}px,${s.y * C + 26 + dy}px)`; await sleep(130); }
+      if (a && !skip) { a.style.transform = `translate(${s.x * C + 24 + dx}px,${s.y * C + 26 + dy}px)`; await sleep(e.hit ? 110 : 60); }
       if (e.hit) v.hp = e.hp; pop(e.to, e.hit ? '\u2212' + e.dmg : 'miss', e.hit ? '#ff9a80' : '#f3ead9'); }
     else if (e.t === 'cast') { if (v && e.hp != null) v.hp = e.hp; (e.ids || []).forEach(i => { view[i].dead = true; }); (e.asleep || []).forEach(i => { view[i].para = true; }); if (view[e.id]) pop(e.to || e.id, { cure: 'healed', turn: e.ids ? 'turned' : 'fails', bind: 'bound' }[e.spell] || K.SPELLS[e.spell]?.name || '', '#83d3cb'); }
     else if (e.t === 'burn' || e.t === 'bleed') { v.hp = e.hp; pop(e.id, '' + e.hp, '#ff9a80'); }
     else if (e.t === 'die') v.dead = true; else if (e.t === 'para') { v.para = true; pop(e.id, 'paralyzed', '#ff9a80'); } else if (e.t === 'fizzle') pop(e.id, 'spell lost', '#ff9a80'); else redraw = false;
     if (redraw && !skip) { const b = app.querySelector('#board'), pops = [...b.querySelectorAll('.pop')].map(p => p.parentNode); b.innerHTML = boardSvg(S); b.append(...pops);
       const c = v && v.u.side === 'party' && v.u; if (c) { const now = { ...c, hp: v.hp, dead: v.dead }, h = app.querySelector('#hp-' + c.id), r = app.querySelector('#bar-' + c.id); if (h) { h.textContent = hpText(now); r.innerHTML = hpBar(now); } } }
-    if (e.text) await sleep(e.t === 'round' ? 250 : 430);
+    if (e.text) await sleep(e.t === 'round' ? 150 : e.t === 'attack' && !e.hit ? 150 : 380);
   }
-  playing = false; skip = false; view = null; if (G === mine) render();
+  lastSkip = skip; playing = false; skip = false; view = null; if (G === mine && !running) render();
 }
 const found = K.ROOMS.flatMap(r => [r.won, r.supplies && `Supplies +${r.supplies}.`, r.wards && `Wards +${r.wards}.`]).filter(Boolean);
 function leave() {
